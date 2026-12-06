@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.net.Uri;
 import android.os.AsyncTask;
+import android.widget.Toast;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -20,13 +21,13 @@ public class Updater {
 
     public static void check(final Activity act, final String assetKeyword) { check(act, assetKeyword, true); }
     public static void check(final Activity act, final String assetKeyword, final boolean silent) {
-        new AsyncTask<Void, Void, String[]>() {
-            @Override protected String[] doInBackground(Void... v) {
+        new AsyncTask<Void, Void, Object[]>() {
+            @Override protected Object[] doInBackground(Void... v) {
                 try {
                     HttpURLConnection c = (HttpURLConnection) new URL(API).openConnection();
                     c.setRequestProperty("Accept", "application/vnd.github+json");
-                    c.setConnectTimeout(5000);
-                    c.setReadTimeout(5000);
+                    c.setConnectTimeout(8000);
+                    c.setReadTimeout(8000);
                     BufferedReader br = new BufferedReader(new InputStreamReader(c.getInputStream(), "UTF-8"));
                     StringBuilder sb = new StringBuilder();
                     String line; while ((line = br.readLine()) != null) sb.append(line);
@@ -34,36 +35,40 @@ public class Updater {
                     JSONObject json = new JSONObject(sb.toString());
                     String tag = json.optString("tag_name", "");
                     String latest = tag.startsWith("v") ? tag.substring(1) : tag;
-                    String url = json.optString("html_url", "");
+                    String pageUrl = json.optString("html_url", "");
+                    String apkUrl = "";
                     JSONArray assets = json.optJSONArray("assets");
                     if (assets != null) {
                         for (int i = 0; i < assets.length(); i++) {
                             JSONObject a = assets.getJSONObject(i);
-                            String name = a.optString("name", "");
-                            if (name.toLowerCase().contains(assetKeyword)) {
-                                url = a.optString("browser_download_url", url);
+                            String name = a.optString("name", "").toLowerCase();
+                            if (name.contains(assetKeyword.toLowerCase()) && name.endsWith(".apk")) {
+                                apkUrl = a.optString("browser_download_url", "");
                                 break;
                             }
                         }
                     }
-                    return new String[] { latest, url };
+                    return new Object[] { latest, apkUrl, pageUrl };
                 } catch (Exception e) {
                     return null;
                 }
             }
-            @Override protected void onPostExecute(String[] r) {
+            @Override protected void onPostExecute(Object[] r) {
                 if (act.isFinishing()) return;
-                if (r == null) { if (!silent) android.widget.Toast.makeText(act, "检查更新失败", android.widget.Toast.LENGTH_SHORT).show(); return; }
-                final String latest = r[0];
-                final String url = r[1];
+                if (r == null) { if (!silent) Toast.makeText(act, "检查更新失败", Toast.LENGTH_SHORT).show(); return; }
+                final String latest = (String) r[0];
+                final String apkUrl = (String) r[1];
+                final String pageUrl = (String) r[2];
                 if (latest.isEmpty() || !isNewer(latest, currentVersion(act))) {
-                    if (!silent) android.widget.Toast.makeText(act, "已是最新版本 v" + currentVersion(act), android.widget.Toast.LENGTH_SHORT).show();
+                    if (!silent) Toast.makeText(act, "已是最新版本 v" + currentVersion(act), Toast.LENGTH_SHORT).show();
                     return;
                 }
+                // Auto-match: prefer exact APK asset link; fall back to release page.
+                final String downloadUrl = (apkUrl != null && !apkUrl.isEmpty()) ? apkUrl : pageUrl;
                 new AlertDialog.Builder(act)
                         .setTitle("发现新版本 v" + latest)
-                        .setMessage("当前 v" + currentVersion(act) + "，是否下载更新？")
-                        .setPositiveButton("下载", (d, w) -> act.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))))
+                        .setMessage("当前 v" + currentVersion(act) + "\n已自动匹配: " + assetKeyword + " APK")
+                        .setPositiveButton("下载更新", (d, w) -> act.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(downloadUrl))))
                         .setNegativeButton("稍后", null)
                         .show();
             }
@@ -78,7 +83,6 @@ public class Updater {
     }
 
     private static boolean isNewer(String latest, String current) {
-        // ponytail: simple numeric compare; ceiling = non-numeric suffixes; upgrade path = semver parser.
         try {
             String[] a = latest.split("\\.");
             String[] b = current.split("\\.");
