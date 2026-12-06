@@ -91,6 +91,13 @@
         android:layout_marginTop="4dp"
         android:text="停止投屏" />
 
+    <Button
+        android:id="@+id/update_btn"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:text="检查更新" />
+
     <TextView
         android:id="@+id/status"
         android:layout_width="match_parent"

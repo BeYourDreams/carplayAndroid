@@ -68,6 +68,10 @@ public class MainActivity extends Activity {
             stopService(new Intent(this, CaptureService.class));
             status.setText("已停止");
         });
+
+        Button updateBtn = (Button) findViewById(R.id.update_btn);
+        updateBtn.setOnClickListener(v -> { android.widget.Toast.makeText(this, "正在检查更新…", android.widget.Toast.LENGTH_SHORT).show(); Updater.check(this, "sender", false); });
+        Updater.check(this, "sender");
     }
 
     @Override

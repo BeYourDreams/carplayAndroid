@@ -46,5 +46,9 @@ CTRL 命令：
 车机端：触摸投屏画面即发送 TOUCH；返回键发送 KEY|BACK。  
 手机端：需在系统“无障碍”中开启 **CarCast Sender** 服务才允许注入触摸/按键（不启用也可正常投屏观看）。
 
+## 自动更新
+- 启动时自动检查 GitHub Releases 最新版本（静默）；发现新版本弹窗提示，确认后跳转浏览器下载安装对应 APK。
+- 手机端“检查更新”按钮手动检查；车机端长按右上角“适配”按钮手动检查。
+
 ## Release
 推送 `v*` tag 自动构建并发布 APK 到 GitHub Release（见 `.github/workflows/release.yml`）。

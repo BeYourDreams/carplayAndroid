@@ -76,12 +76,14 @@ public class ReceiverActivity extends Activity {
         });
 
         final TextView modeBtn = (TextView) findViewById(R.id.mode_btn);
+        Updater.check(this, "receiver");
         modeBtn.setOnClickListener(v -> {
             displayMode = (displayMode + 1) % 3;
             if (displayMode == 0) { frameView.setScaleType(ImageView.ScaleType.FIT_CENTER); modeBtn.setText("适配:FIT"); }
             else if (displayMode == 1) { frameView.setScaleType(ImageView.ScaleType.CENTER_CROP); modeBtn.setText("适配:FILL"); }
             else { frameView.setScaleType(ImageView.ScaleType.FIT_XY); modeBtn.setText("适配:拉伸"); }
         });
+        modeBtn.setOnLongClickListener(v -> { android.widget.Toast.makeText(this, "正在检查更新…", android.widget.Toast.LENGTH_SHORT).show(); Updater.check(this, "receiver", false); return true; });
     }
 
     @Override
