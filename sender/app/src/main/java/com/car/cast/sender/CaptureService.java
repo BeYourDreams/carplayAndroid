@@ -36,11 +36,10 @@ public class CaptureService extends Service {
     public static final String EXTRA_HOST = "host";
     public static final String EXTRA_PORT = "port";
     public static final String EXTRA_QUALITY = "quality";
+    public static final String EXTRA_MAX_SIZE = "maxSize";
 
     private static final String CHANNEL_ID = "carcast";
     private static final int NOTIF_ID = 1;
-    // Cap width to keep bandwidth/CPU sane on a car link. Height follows aspect.
-    private static final int MAX_WIDTH = 960;
 
     private final AtomicBoolean busy = new AtomicBoolean(false);
     private volatile boolean running;
@@ -51,7 +50,17 @@ public class CaptureService extends Service {
     private ImageReader imageReader;
     private Socket socket;
     private DataOutputStream out;
-    private int quality = 60;
+    private int quality = 55;
+    private int maxSize = 960;
+    // Reused to avoid per-frame GC pressure.
+    private final DirectByteArrayOutputStream jpegBuf = new DirectByteArrayOutputStream(256 * 1024);
+
+    /** Exposes internal buffer to avoid ByteArrayOutputStream.toByteArray() copy. */
+    static class DirectByteArrayOutputStream extends ByteArrayOutputStream {
+        DirectByteArrayOutputStream(int size) { super(size); }
+        byte[] buf() { return buf; }
+        int len() { return count; }
+    }
 
     @Override
     public IBinder onBind(Intent intent) { return null; }
@@ -65,9 +74,10 @@ public class CaptureService extends Service {
         final Intent resultData = intent.getParcelableExtra(EXTRA_RESULT_DATA);
         final String host = intent.getStringExtra(EXTRA_HOST);
         final int port = intent.getIntExtra(EXTRA_PORT, 5000);
-        quality = intent.getIntExtra(EXTRA_QUALITY, 60);
+        quality = Math.max(10, Math.min(100, intent.getIntExtra(EXTRA_QUALITY, 55)));
+        maxSize = Math.max(480, Math.min(1920, intent.getIntExtra(EXTRA_MAX_SIZE, 960)));
 
-        stopCapture(); // clean any previous session
+        stopCapture();
         running = true;
         thread = new HandlerThread("carcast-cap");
         thread.start();
@@ -81,13 +91,12 @@ public class CaptureService extends Service {
             socket = new Socket();
             socket.connect(new InetSocketAddress(host, port), 5000);
             socket.setTcpNoDelay(true);
+            socket.setSendBufferSize(256 * 1024);
             out = new DataOutputStream(socket.getOutputStream());
 
             MediaProjectionManager mpm = (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
             projection = mpm.getMediaProjection(resultCode, resultData);
             if (projection == null) throw new IOException("MediaProjection null");
-
-            // API 34 requires registering a callback before createVirtualDisplay.
             projection.registerCallback(new MediaProjection.Callback() {
                 @Override public void onStop() { running = false; }
             }, handler);
@@ -96,17 +105,15 @@ public class CaptureService extends Service {
             ((WindowManager) getSystemService(Context.WINDOW_SERVICE)).getDefaultDisplay().getRealMetrics(dm);
             int srcW = dm.widthPixels;
             int srcH = dm.heightPixels;
-            float scale = Math.min(1f, (float) MAX_WIDTH / (float) Math.max(srcW, srcH));
-            // Keep even dimensions for encoders/bitmaps.
+            float scale = Math.min(1f, (float) maxSize / (float) Math.max(srcW, srcH));
             int outW = makeEven(Math.max(320, Math.round(srcW * scale)));
             int outH = makeEven(Math.max(240, Math.round(srcH * scale)));
-            int density = dm.densityDpi;
 
+            // maxImages=2 + acquireLatestImage() = keep only freshest frame.
             imageReader = ImageReader.newInstance(outW, outH, PixelFormat.RGBA_8888, 2);
             imageReader.setOnImageAvailableListener(reader -> onImage(reader), handler);
             virtualDisplay = projection.createVirtualDisplay(
-                    "carcast",
-                    outW, outH, density,
+                    "carcast", outW, outH, dm.densityDpi,
                     DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
                     imageReader.getSurface(), null, handler);
         } catch (Exception e) {
@@ -119,26 +126,24 @@ public class CaptureService extends Service {
         if (!running) return;
         Image image = null;
         try {
-            image = reader.acquireLatestImage();
+            image = reader.acquireLatestImage(); // drops stale frames
             if (image == null) return;
-            if (!busy.compareAndSet(false, true)) return; // drop frame when sender is behind
+            if (!busy.compareAndSet(false, true)) return; // sender behind -> drop
             try {
                 Bitmap bmp = toBitmap(image);
-                ByteArrayOutputStream bos = new ByteArrayOutputStream(bmp.getByteCount() / 8);
-                bmp.compress(Bitmap.CompressFormat.JPEG, quality, bos);
+                jpegBuf.reset();
+                bmp.compress(Bitmap.CompressFormat.JPEG, quality, jpegBuf);
                 bmp.recycle();
-                byte[] jpeg = bos.toByteArray();
                 synchronized (this) {
                     if (out == null) return;
-                    out.writeInt(jpeg.length);
-                    out.write(jpeg);
+                    out.writeInt(jpegBuf.len());
+                    out.write(jpegBuf.buf(), 0, jpegBuf.len());
                     out.flush();
                 }
             } finally {
                 busy.set(false);
             }
         } catch (Throwable t) {
-            // Connection lost or encoding error: stop the session.
             running = false;
             stopSelf();
         } finally {
@@ -149,8 +154,8 @@ public class CaptureService extends Service {
     private static Bitmap toBitmap(Image image) {
         Image.Plane plane = image.getPlanes()[0];
         ByteBuffer buffer = plane.getBuffer();
-        int pixelStride = plane.getPixelStride();
         int rowStride = plane.getRowStride();
+        int pixelStride = plane.getPixelStride();
         int rowPadding = rowStride - pixelStride * image.getWidth();
         int bmpWidth = image.getWidth() + rowPadding / pixelStride;
         Bitmap bmp = Bitmap.createBitmap(bmpWidth, image.getHeight(), Bitmap.Config.ARGB_8888);

@@ -1,28 +1,32 @@
 # CarCast 车机投屏（参考 CarPlay 连接思路）
 
 两端独立 APK：
-- `receiver/`：车机接收端，**Android 4.0 (API 14)** 可装。监听 TCP `:5000`，解码 MJPEG 显示。
-- `sender/`：手机投屏端（Android 5.0+）。通过 MediaProjection 截屏，JPEG over TCP 推流。
+- `receiver/`：车机接收端，**Android 4.0 (API 14)** 可装。监听 TCP `:5000`，解码 MJPEG 显示；UDP `:5001` 广播发现信标。
+- `sender/`：手机投屏端（Android 5.0+）。自动发现车机并一键连接，通过 MediaProjection 截屏，JPEG over TCP 推流。
 
-## 为什么是 MJPEG
-<!-- ponytail: MJPEG 一行解码(BitmapFactory)，天花板是带宽/帧率；升级路径 H.264 + MediaCodec(API 16+) / WebRTC。 -->
-车机端 API 14 无 MediaCodec，MJPEG 用系统 `BitmapFactory` 就能解，依赖为零。
+## 连接方式
+- **WiFi**：手机与车机同一 WiFi/热点。
+- **有线(USB)**：启用手机“USB 网络共享/USB tethering”（或车机侧共享网络），两端走同一局域网，协议不变；发送端会自动发现车机。
+<!-- ponytail: USB tethering 复用现成 IP 网络，零协议改动；天花板是部分车机不支持 rndis。升级路径 USB AOA Accessory 模式直连。 -->
+
+## 自动发现
+接收端每 2s 在 UDP `5001` 广播 `CARCAST|设备名|IP|TCP端口`（含各网卡广播地址，覆盖 USB tethering 子网）。发送端监听并列出设备，点选即填入地址。
 
 ## 协议
-TCP，默认端口 `5000`。每帧：`4 字节大端长度 + JPEG 字节`。发送端按“忙则丢帧”策略保实时。
+TCP，默认端口 `5000`。每帧：`4 字节大端长度 + JPEG 字节`。
+
+## 性能优化
+- 发送端：`acquireLatestImage()` 丢弃积压帧 + 忙则丢帧；复用 JPEG 输出缓冲（无 `toByteArray` 拷贝）；可调最大边/画质（默认 960px / JPEG 55）。
+- 接收端：复用解码缓冲；`RGB_565` 解码；TCP 收发缓冲 256KB；`TCP_NODELAY`。
+<!-- ponytail: MJPEG 一行解码(BitmapFactory)，天花板是带宽/帧率；升级路径 H.264 + MediaCodec(API 16+) 硬编硬解。 -->
 
 ## 使用
-1. 车机安装并打开 `receiver`，屏幕显示本机 `IP:5000`（同一 WiFi/手机热点）。
-2. 手机安装并打开 `sender`，输入车机显示的地址，点“开始投屏”，授予录屏权限。
-3. 手机画面实时出现在车机；点“停止投屏”断开。
+1. 车机安装并打开 `receiver`，显示本机 `IP:5000`。
+2. 手机安装并打开 `sender`，等待自动发现（或手动输入地址），点“开始投屏”，授予录屏权限。
+3. 停止点“停止投屏”。
 
 ## 构建
-两个目录各自是独立 Android Gradle 工程，用 Android Studio 打开对应目录直接构建即可。
+两个目录各自是独立 Android Gradle 工程，用 Android Studio 打开对应目录直接构建。
 
 - receiver: `minSdk 14`, `targetSdk 14`, 无第三方依赖
 - sender: `minSdk 21`, `targetSdk 34`, 无第三方依赖
-
-## CarPlay 对照 / 可升级点
-- CarPlay 支持 USB / 无线传输；本实现用 WiFi TCP（最简可跑）。升级路径：USB AOA/Accessory 或 USB tethering + 同协议。
-- CarPlay 做的是认证会话+H.264投射；本实现做的是裸 MJPEG 镜像（无配对/无加密）。升级路径：配对码 + TLS/DTLS。
-- 发送端固定最大边 960px、默认 JPEG 质量 60，可在 UI 调质量。
