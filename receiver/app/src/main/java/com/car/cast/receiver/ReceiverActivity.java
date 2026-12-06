@@ -8,6 +8,7 @@ import android.graphics.drawable.BitmapDrawable;
 import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.content.Intent;
 import android.text.format.Formatter;
 import android.view.MotionEvent;
 import android.view.View;
@@ -52,6 +53,7 @@ public class ReceiverActivity extends Activity {
     private View statusPanel;
     private TextView statusText;
     private TextView ipText;
+    private TextView connBadge;
     private volatile boolean running;
     private ServerSocket serverSocket;
     private DatagramSocket beaconSocket;
@@ -68,6 +70,7 @@ public class ReceiverActivity extends Activity {
         statusPanel = findViewById(R.id.status_panel);
         statusText = (TextView) findViewById(R.id.status);
         ipText = (TextView) findViewById(R.id.ip);
+        connBadge = (TextView) findViewById(R.id.conn_badge);
         ipText.setText(getLocalIp() + ":" + PORT);
 
         frameView.setOnTouchListener((v, ev) -> {
@@ -76,6 +79,7 @@ public class ReceiverActivity extends Activity {
         });
 
         final TextView modeBtn = (TextView) findViewById(R.id.mode_btn);
+        try { startService(new Intent(this, KeepAliveService.class)); } catch (Exception ignored) { }
         Updater.check(this, "receiver");
         modeBtn.setOnClickListener(v -> {
             displayMode = (displayMode + 1) % 3;
@@ -114,17 +118,23 @@ public class ReceiverActivity extends Activity {
     }
 
     private void acceptLoop() {
-        try {
-            serverSocket = new ServerSocket(PORT);
-            serverSocket.setReceiveBufferSize(256 * 1024);
-            while (running) {
-                showStatus("等待连接…\nWaiting for connection\n(支持WiFi/USB有线)", true);
-                Socket client = serverSocket.accept();
-                showStatus("已连接: " + client.getInetAddress().getHostAddress(), false);
-                handleClient(client);
+        while (running) {
+            try {
+                serverSocket = new ServerSocket(PORT);
+                serverSocket.setReuseAddress(true);
+                serverSocket.setReceiveBufferSize(256 * 1024);
+                while (running) {
+                    showStatus("等待手机连接…", true, false);
+                    Socket client = serverSocket.accept();
+                    showStatus("已连接: " + client.getInetAddress().getHostAddress(), false, true);
+                    handleClient(client);
+                }
+            } catch (IOException e) {
+                if (running) showStatus("监听中断，正在重试…", true, false);
+            } finally {
+                closeServer();
             }
-        } catch (IOException e) {
-            if (running) showStatus("监听失败: " + e.getMessage(), true);
+            if (running) { try { Thread.sleep(1500); } catch (InterruptedException ignored) { return; } }
         }
     }
 
@@ -267,10 +277,14 @@ public class ReceiverActivity extends Activity {
         } catch (Exception ignored) { }
     }
 
-    private void showStatus(final String msg, final boolean showPanel) {
+    private void showStatus(final String msg, final boolean showPanel, final boolean connected) {
         runOnUiThread(() -> {
             statusText.setText(msg);
             statusPanel.setVisibility(showPanel ? View.VISIBLE : View.GONE);
+            if (connBadge != null) {
+                connBadge.setText(connected ? "● 已连接" : "● 待连接");
+                connBadge.setTextColor(connected ? 0xFF7CF5A5 : 0xFF9AA7B4);
+            }
         });
     }
 

@@ -2,7 +2,7 @@
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#000000">
+    android:background="#111318">
 
     <ImageView
         android:id="@+id/frame"
@@ -11,53 +11,110 @@
         android:scaleType="fitCenter"
         android:contentDescription="@string/app_name" />
 
-    <TextView
-        android:id="@+id/mode_btn"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="top|right"
-        android:layout_margin="8dp"
-        android:background="#66000000"
-        android:padding="8dp"
-        android:text="适配:FIT"
-        android:textColor="#FFFFFF"
-        android:textSize="14sp" />
-
+    <!-- Car-style idle/connecting panel -->
     <LinearLayout
         android:id="@+id/status_panel"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
+        android:background="#111318"
         android:gravity="center"
         android:orientation="vertical"
-        android:padding="24dp"
-        android:background="#CC000000">
+        android:padding="24dp">
 
         <TextView
-            android:id="@+id/title"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="@string/app_name"
-            android:textColor="#FFFFFF"
-            android:textSize="32sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/status"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:gravity="center"
-            android:text="@string/waiting"
-            android:textColor="#B0BEC5"
-            android:textSize="20sp" />
-
-        <TextView
-            android:id="@+id/ip"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
+            android:text="CarCast"
             android:textColor="#4FC3F7"
-            android:textSize="28sp"
+            android:textSize="22sp"
             android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="车机互联"
+            android:textColor="#E6EAF0"
+            android:textSize="40sp"
+            android:textStyle="bold" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginLeft="60dp"
+            android:layout_marginRight="60dp"
+            android:layout_marginTop="28dp"
+            android:background="#1C2230"
+            android:orientation="vertical"
+            android:padding="24dp">
+
+            <TextView
+                android:id="@+id/status"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="等待手机连接"
+                android:textColor="#E6EAF0"
+                android:textSize="24sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/ip"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:textColor="#4FC3F7"
+                android:textSize="30sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/hint"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="手机打开 CarCast，自动发现本机后点连接
+支持 WiFi / USB 网络共享(有线)"
+                android:textColor="#9AA7B4"
+                android:textSize="16sp" />
+        </LinearLayout>
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="28dp"
+            android:text="触控回传 · 自动发现 · 有线/无线"
+            android:textColor="#6B7785"
+            android:textSize="14sp" />
+    </LinearLayout>
+
+    <!-- Minimal overlay controls during mirroring -->
+    <LinearLayout
+        android:id="@+id/top_bar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top"
+        android:gravity="right|center_vertical"
+        android:orientation="horizontal"
+        android:padding="8dp">
+
+        <TextView
+            android:id="@+id/conn_badge"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginRight="8dp"
+            android:background="#661C2230"
+            android:padding="8dp"
+            android:text="● 待连接"
+            android:textColor="#9AA7B4"
+            android:textSize="13sp" />
+
+        <TextView
+            android:id="@+id/mode_btn"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="#661C2230"
+            android:padding="8dp"
+            android:text="适配:FIT"
+            android:textColor="#FFFFFF"
+            android:textSize="13sp" />
     </LinearLayout>
 </FrameLayout>

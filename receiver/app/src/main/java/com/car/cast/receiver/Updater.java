@@ -67,18 +67,13 @@ public class Updater {
                     return;
                 }
                 final String downloadUrl = (apkUrl != null && !apkUrl.isEmpty()) ? apkUrl : pageUrl;
-                new AlertDialog.Builder(act)
-                        .setTitle("发现新版本 v" + latest)
-                        .setMessage("当前 v" + currentVersion(act) + "\n已自动匹配: " + assetKeyword + " APK\n是否下载并安装？")
-                        .setPositiveButton("下载安装", (d, w) -> downloadAndInstall(act, downloadUrl, assetKeyword))
-                        .setNegativeButton("稍后", null)
-                        .show();
+                Toast.makeText(act, "发现新版本 v" + latest + "，后台下载中…", Toast.LENGTH_LONG).show();
+                downloadAndPromptInstall(act, downloadUrl, assetKeyword, latest);
             }
         }.execute();
     }
 
-    private static void downloadAndInstall(final Activity act, final String url, final String assetKeyword) {
-        Toast.makeText(act, "开始下载更新…", Toast.LENGTH_SHORT).show();
+    private static void downloadAndPromptInstall(final Activity act, final String url, final String assetKeyword, final String latest) {
         new AsyncTask<Void, Void, File>() {
             @Override protected File doInBackground(Void... v) {
                 try {
@@ -100,23 +95,33 @@ public class Updater {
                     return null;
                 }
             }
-            @Override protected void onPostExecute(File apk) {
+            @Override protected void onPostExecute(final File apk) {
                 if (act.isFinishing()) return;
                 if (apk == null) {
-                    Toast.makeText(act, "下载失败，已打开下载页", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(act, "下载失败，已打开下载链接", Toast.LENGTH_SHORT).show();
                     act.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
                     return;
                 }
-                try {
-                    Intent i = new Intent(Intent.ACTION_VIEW);
-                    i.setDataAndType(Uri.fromFile(apk), "application/vnd.android.package-archive");
-                    i.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                    act.startActivity(i);
-                } catch (Exception e) {
-                    Toast.makeText(act, "无法启动安装，请手动安装", Toast.LENGTH_SHORT).show();
-                }
+                new AlertDialog.Builder(act)
+                        .setTitle("v" + latest + " 已下载")
+                        .setMessage("已自动匹配 " + assetKeyword + " APK，是否立即安装？")
+                        .setPositiveButton("安装", (d, w) -> install(act, apk, url))
+                        .setNegativeButton("稍后", null)
+                        .show();
             }
         }.execute();
+    }
+
+    private static void install(Activity act, File apk, String fallbackUrl) {
+        try {
+            Intent i = new Intent(Intent.ACTION_VIEW);
+            i.setDataAndType(Uri.fromFile(apk), "application/vnd.android.package-archive");
+            i.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            act.startActivity(i);
+        } catch (Exception e) {
+            Toast.makeText(act, "无法启动安装，请手动安装", Toast.LENGTH_SHORT).show();
+            try { act.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(fallbackUrl))); } catch (Exception ignored) { }
+        }
     }
 
     private static String currentVersion(Activity act) {
