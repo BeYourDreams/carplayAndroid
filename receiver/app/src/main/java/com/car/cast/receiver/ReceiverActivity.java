@@ -56,6 +56,7 @@ public class ReceiverActivity extends Activity {
     private ServerSocket serverSocket;
     private DatagramSocket beaconSocket;
     private volatile DataOutputStream ctrlOut;
+    private int displayMode = 0; // 0=FIT,1=FILL,2=STRETCH
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -72,6 +73,14 @@ public class ReceiverActivity extends Activity {
         frameView.setOnTouchListener((v, ev) -> {
             sendTouch(ev);
             return true;
+        });
+
+        final TextView modeBtn = (TextView) findViewById(R.id.mode_btn);
+        modeBtn.setOnClickListener(v -> {
+            displayMode = (displayMode + 1) % 3;
+            if (displayMode == 0) { frameView.setScaleType(ImageView.ScaleType.FIT_CENTER); modeBtn.setText("适配:FIT"); }
+            else if (displayMode == 1) { frameView.setScaleType(ImageView.ScaleType.CENTER_CROP); modeBtn.setText("适配:FILL"); }
+            else { frameView.setScaleType(ImageView.ScaleType.FIT_XY); modeBtn.setText("适配:拉伸"); }
         });
     }
 

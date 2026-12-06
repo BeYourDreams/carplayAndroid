@@ -11,6 +11,18 @@
         android:scaleType="fitCenter"
         android:contentDescription="@string/app_name" />
 
+    <TextView
+        android:id="@+id/mode_btn"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|right"
+        android:layout_margin="8dp"
+        android:background="#66000000"
+        android:padding="8dp"
+        android:text="适配:FIT"
+        android:textColor="#FFFFFF"
+        android:textSize="14sp" />
+
     <LinearLayout
         android:id="@+id/status_panel"
         android:layout_width="match_parent"
