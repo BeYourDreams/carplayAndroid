@@ -1,20 +1,28 @@
 package com.car.cast.sender;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.ResolveInfo;
 import android.media.projection.MediaProjectionManager;
+import android.net.Uri;
 import android.os.Bundle;
+import android.provider.Settings;
+import android.view.View;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ListView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 public class MainActivity extends Activity {
@@ -27,11 +35,13 @@ public class MainActivity extends Activity {
     private EditText maxSizeInput;
     private TextView status;
     private TextView discoverStatus;
+    private TextView connBadge;
     private final ArrayList<String> deviceItems = new ArrayList<String>();
     private final LinkedHashMap<String, String> deviceAddrs = new LinkedHashMap<String, String>(); // label -> ip:port
     private ArrayAdapter<String> adapter;
     private volatile boolean discovering;
     private DatagramSocket discoverySocket;
+    private boolean mirroring;
 
     private int pendingQuality = 55;
     private int pendingMaxSize = 960;
@@ -48,11 +58,18 @@ public class MainActivity extends Activity {
         maxSizeInput = (EditText) findViewById(R.id.maxsize_input);
         status = (TextView) findViewById(R.id.status);
         discoverStatus = (TextView) findViewById(R.id.discover_status);
+        connBadge = (TextView) findViewById(R.id.conn_badge);
         ListView list = (ListView) findViewById(R.id.device_list);
         Button startBtn = (Button) findViewById(R.id.start_btn);
         Button stopBtn = (Button) findViewById(R.id.stop_btn);
 
-        adapter = new ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, deviceItems);
+        adapter = new ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, deviceItems) {
+            @Override public android.view.View getView(int position, android.view.View convertView, android.view.ViewGroup parent) {
+                android.view.View v = super.getView(position, convertView, parent);
+                ((TextView) v).setTextColor(0xFFE6EAF0);
+                return v;
+            }
+        };
         list.setAdapter(adapter);
         list.setOnItemClickListener((p, v, pos, id) -> {
             String label = deviceItems.get(pos);
@@ -66,12 +83,115 @@ public class MainActivity extends Activity {
         startBtn.setOnClickListener(v -> requestCapture());
         stopBtn.setOnClickListener(v -> {
             stopService(new Intent(this, CaptureService.class));
-            status.setText("已停止");
+            setMirroring(false, "已断开");
         });
 
         Button updateBtn = (Button) findViewById(R.id.update_btn);
-        updateBtn.setOnClickListener(v -> { android.widget.Toast.makeText(this, "正在检查更新…", android.widget.Toast.LENGTH_SHORT).show(); Updater.check(this, "sender", false); });
+        updateBtn.setOnClickListener(v -> { Toast.makeText(this, "正在检查更新…", Toast.LENGTH_SHORT).show(); Updater.check(this, "sender", false); });
+
+        bindAppLaunchers();
         Updater.check(this, "sender");
+    }
+
+    private void bindAppLaunchers() {
+        bindLaunch(R.id.app_nav, () -> openIntent(navIntent()));
+        bindLaunch(R.id.app_music, () -> openIntent(musicIntent()));
+        bindLaunch(R.id.app_phone, () -> openIntent(new Intent(Intent.ACTION_DIAL)));
+        bindLaunch(R.id.app_msg, () -> openPackageOrChooser(
+                new String[] {"com.tencent.mm", "com.tencent.mobileqq", "com.android.mms"},
+                "选择消息应用"));
+        bindLaunch(R.id.app_browser, () -> openIntent(new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.baidu.com"))));
+        bindLaunch(R.id.app_video, () -> openPackageOrChooser(
+                new String[] {"com.qiyi.video", "com.tencent.qqlive", "com.youku.phone", "tv.danmaku.bili", "com.ss.android.ugc.aweme"},
+                "选择视频应用"));
+        bindLaunch(R.id.app_home, () -> {
+            Intent i = new Intent(Intent.ACTION_MAIN);
+            i.addCategory(Intent.CATEGORY_HOME);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            openIntent(i);
+        });
+        bindLaunch(R.id.app_all, this::showAllApps);
+    }
+
+    private void bindLaunch(int id, Runnable action) {
+        View v = findViewById(id);
+        if (v != null) v.setOnClickListener(x -> action.run());
+    }
+
+    private Intent navIntent() {
+        // ponytail: implicit geo intent lets user pick installed map; ceiling = no specific map forced; upgrade path = remember last choice.
+        Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q="));
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        return i;
+    }
+
+    private Intent musicIntent() {
+        Intent i = new Intent(Intent.ACTION_MAIN);
+        i.addCategory(Intent.CATEGORY_APP_MUSIC);
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        return i;
+    }
+
+    private void openIntent(Intent intent) {
+        try {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(intent);
+        } catch (Exception e) {
+            Toast.makeText(this, "未找到可用应用", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void openPackageOrChooser(String[] pkgs, String title) {
+        for (String pkg : pkgs) {
+            Intent i = getPackageManager().getLaunchIntentForPackage(pkg);
+            if (i != null) {
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                try { startActivity(i); return; } catch (Exception ignored) { }
+            }
+        }
+        // Fallback: show all apps so user can pick.
+        showAllApps();
+    }
+
+    private void showAllApps() {
+        try {
+            Intent q = new Intent(Intent.ACTION_MAIN);
+            q.addCategory(Intent.CATEGORY_LAUNCHER);
+            final List<ResolveInfo> infos = getPackageManager().queryIntentActivities(q, 0);
+            if (infos == null || infos.isEmpty()) {
+                Toast.makeText(this, "未获取到应用列表", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            Collections.sort(infos, (a, b) -> {
+                String la = String.valueOf(a.loadLabel(getPackageManager()));
+                String lb = String.valueOf(b.loadLabel(getPackageManager()));
+                return la.compareToIgnoreCase(lb);
+            });
+            final ArrayList<String> labels = new ArrayList<String>();
+            for (ResolveInfo ri : infos) labels.add(String.valueOf(ri.loadLabel(getPackageManager())));
+            new AlertDialog.Builder(this)
+                    .setTitle("选择要投屏的应用")
+                    .setItems(labels.toArray(new String[0]), (d, which) -> {
+                        ResolveInfo ri = infos.get(which);
+                        Intent launch = new Intent(Intent.ACTION_MAIN);
+                        launch.addCategory(Intent.CATEGORY_LAUNCHER);
+                        launch.setClassName(ri.activityInfo.packageName, ri.activityInfo.name);
+                        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        try { startActivity(launch); }
+                        catch (Exception e) { Toast.makeText(this, "启动失败", Toast.LENGTH_SHORT).show(); }
+                    })
+                    .setNegativeButton("取消", null)
+                    .show();
+        } catch (Exception e) {
+            Toast.makeText(this, "无法打开应用列表: " + e.getMessage(), Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void setMirroring(boolean on, String msg) {
+        mirroring = on;
+        connBadge.setText(on ? "● 投屏中" : "● 未连接");
+        connBadge.setTextColor(on ? 0xFF7CF5A5 : 0xFF9AA7B4);
+        status.setText(msg);
     }
 
     @Override
@@ -196,6 +316,7 @@ public class MainActivity extends Activity {
         svc.putExtra(CaptureService.EXTRA_QUALITY, pendingQuality);
         svc.putExtra(CaptureService.EXTRA_MAX_SIZE, pendingMaxSize);
         startService(svc);
-        status.setText("投屏中 -> " + pendingHost + ":" + pendingPort + " (q=" + pendingQuality + ", max=" + pendingMaxSize + ")");
+        setMirroring(true, "投屏中 -> " + pendingHost + ":" + pendingPort + " (q=" + pendingQuality + ", max=" + pendingMaxSize + ")");
+        Toast.makeText(this, "投屏已启动，可点上方应用图标打开其他应用", Toast.LENGTH_LONG).show();
     }
 }

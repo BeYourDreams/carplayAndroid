@@ -36,23 +36,36 @@ jobs:
           yes | "$SDKMANAGER" --licenses >/dev/null || true
           "$SDKMANAGER" "platforms;android-34" "build-tools;34.0.0"
 
-      - name: Build debug APK
+      - name: Build release APK
         working-directory: ${{ matrix.app }}
-        run: gradle assembleDebug --no-daemon
+        run: gradle assembleRelease --no-daemon
 
       - name: Rename APK
-        run: cp ${{ matrix.app }}/app/build/outputs/apk/debug/app-debug.apk ${{ matrix.app }}-${{ github.ref_name }}-debug.apk
+        run: cp ${{ matrix.app }}/app/build/outputs/apk/release/app-release.apk ${{ matrix.app }}-${{ github.ref_name }}.apk
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.app }}-release
-          path: ${{ matrix.app }}-${{ github.ref_name }}-debug.apk
+          path: ${{ matrix.app }}-${{ github.ref_name }}.apk
 
   publish:
     needs: build-release
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 20
+
+      - name: Build release notes
+        run: |
+          {
+            echo "## 最近提交"
+            echo
+            git log -10 --pretty=format:'- %s (%h)'
+            echo
+          } > RELEASE_NOTES.md
+
       - uses: actions/download-artifact@v4
         with:
           path: dist
@@ -61,5 +74,5 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          body_path: RELEASE_NOTES.md
           files: dist/*.apk
-          generate_release_notes: true
