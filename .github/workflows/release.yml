@@ -2,8 +2,10 @@ name: Release APKs
 
 on:
   push:
+    branches: [ main ]
     tags:
       - 'v*'
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -40,14 +42,26 @@ jobs:
         working-directory: ${{ matrix.app }}
         run: gradle assembleRelease --no-daemon
 
+      - name: Resolve version
+        id: ver
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+          else
+            V=$(grep -oP 'versionName\s+"\K[^"]+' receiver/app/build.gradle | head -1)
+            TAG="v${V}"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
       - name: Rename APK
-        run: cp ${{ matrix.app }}/app/build/outputs/apk/release/app-release.apk ${{ matrix.app }}-${{ github.ref_name }}.apk
+        run: cp ${{ matrix.app }}/app/build/outputs/apk/release/app-release.apk ${{ matrix.app }}-${{ steps.ver.outputs.tag }}.apk
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.app }}-release
-          path: ${{ matrix.app }}-${{ github.ref_name }}.apk
+          path: ${{ matrix.app }}-${{ steps.ver.outputs.tag }}.apk
 
   publish:
     needs: build-release
@@ -56,6 +70,18 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 20
+
+      - name: Resolve version
+        id: ver
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+          else
+            V=$(grep -oP 'versionName\s+"\K[^"]+' receiver/app/build.gradle | head -1)
+            TAG="v${V}"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
 
       - name: Build release notes
         run: |
@@ -74,5 +100,8 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ steps.ver.outputs.tag }}
+          name: ${{ steps.ver.outputs.tag }}
           body_path: RELEASE_NOTES.md
           files: dist/*.apk
+          make_latest: true
