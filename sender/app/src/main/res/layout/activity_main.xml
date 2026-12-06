@@ -335,7 +335,7 @@
                     android:layout_width="72dp"
                     android:layout_height="wrap_content"
                     android:inputType="number"
-                    android:text="960"
+                    android:text="1280"
                     android:textColor="#E6EAF0"
                     android:textColorHint="#6B7785" />
 

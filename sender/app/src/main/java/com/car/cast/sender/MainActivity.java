@@ -4,9 +4,11 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.ResolveInfo;
 import android.media.projection.MediaProjectionManager;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.view.View;
@@ -29,6 +31,8 @@ public class MainActivity extends Activity {
     private static final int REQ_CAPTURE = 1001;
     private static final int DISCOVERY_PORT = 5001;
     private static final String BEACON_PREFIX = "CARCAST|";
+    private static final String PREFS = "carcast_sender";
+    private static final String KEY_LAST_ADDR = "last_addr";
 
     private EditText ipInput;
     private EditText qualityInput;
@@ -42,6 +46,7 @@ public class MainActivity extends Activity {
     private volatile boolean discovering;
     private DatagramSocket discoverySocket;
     private boolean mirroring;
+    private boolean autoRequested;
 
     private int pendingQuality = 55;
     private int pendingMaxSize = 960;
@@ -62,6 +67,9 @@ public class MainActivity extends Activity {
         ListView list = (ListView) findViewById(R.id.device_list);
         Button startBtn = (Button) findViewById(R.id.start_btn);
         Button stopBtn = (Button) findViewById(R.id.stop_btn);
+
+        String last = getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_LAST_ADDR, "");
+        if (last != null && !last.isEmpty()) ipInput.setText(last);
 
         adapter = new ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, deviceItems) {
             @Override public android.view.View getView(int position, android.view.View convertView, android.view.ViewGroup parent) {
@@ -90,7 +98,18 @@ public class MainActivity extends Activity {
         updateBtn.setOnClickListener(v -> { Toast.makeText(this, "正在检查更新…", Toast.LENGTH_SHORT).show(); Updater.check(this, "sender", false); });
 
         bindAppLaunchers();
+        startKeepAlive();
+        // ponytail: Android 13+ needs runtime POST_NOTIFICATIONS; one-shot request, no callback needed.
+        if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 200);
         Updater.check(this, "sender");
+    }
+
+    private void startKeepAlive() {
+        try {
+            Intent svc = new Intent(this, KeepAliveService.class);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(svc);
+            else startService(svc);
+        } catch (Exception ignored) { }
     }
 
     private void bindAppLaunchers() {
@@ -260,6 +279,12 @@ public class MainActivity extends Activity {
         discoverStatus.setText("已发现 " + deviceItems.size() + " 台车机，点选连接");
         // Auto-fill first discovered device if input is empty.
         if (ipInput.getText().toString().trim().isEmpty()) ipInput.setText(addr);
+        // ponytail: auto-request capture once when a car is found; ceiling = system MediaProjection dialog still required (Android security); upgrade path = MediaProjectionManager.createScreenCaptureIntent() token reuse on same-task OEMs.
+        if (!mirroring && !autoRequested && ipInput.getText().toString().trim().length() > 0) {
+            autoRequested = true;
+            status.setText("已发现车机，自动请求投屏…");
+            requestCapture();
+        }
     }
 
     private void stopDiscovery() {
@@ -285,7 +310,7 @@ public class MainActivity extends Activity {
         int quality = 55;
         try { quality = Math.max(10, Math.min(100, Integer.parseInt(qualityInput.getText().toString().trim()))); }
         catch (NumberFormatException ignored) { }
-        int maxSize = 960;
+        int maxSize = 1280;
         try { maxSize = Math.max(480, Math.min(1920, Integer.parseInt(maxSizeInput.getText().toString().trim()))); }
         catch (NumberFormatException ignored) { }
 
@@ -293,6 +318,7 @@ public class MainActivity extends Activity {
         pendingPort = port;
         pendingQuality = quality;
         pendingMaxSize = maxSize;
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(KEY_LAST_ADDR, addr).apply();
 
         MediaProjectionManager mpm = (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
         startActivityForResult(mpm.createScreenCaptureIntent(), REQ_CAPTURE);

@@ -3,6 +3,7 @@ package com.car.cast.sender;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.os.Build;
 
 public class BootReceiver extends BroadcastReceiver {
     @Override
@@ -10,8 +11,11 @@ public class BootReceiver extends BroadcastReceiver {
         if (intent == null) return;
         String a = intent.getAction();
         if (Intent.ACTION_BOOT_COMPLETED.equals(a)) {
-            // ponytail: no auto-capture (needs user permission); just warm discovery via Activity optional. Keep power-safe: do nothing heavy.
-            // User can tap app/notification; MainActivity auto-discovers.
+            try {
+                Intent svc = new Intent(context, KeepAliveService.class);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(svc);
+                else context.startService(svc);
+            } catch (Exception ignored) { }
         }
     }
 }
