@@ -30,3 +30,21 @@ TCP，默认端口 `5000`。每帧：`4 字节大端长度 + JPEG 字节`。
 
 - receiver: `minSdk 14`, `targetSdk 14`, 无第三方依赖
 - sender: `minSdk 21`, `targetSdk 34`, 无第三方依赖
+
+
+## 车机控制手机（反向控制协议）
+同一条 TCP 连接双向复用帧：
+`[1 byte type][4 bytes big-endian length][payload]`
+- `0x01` VIDEO（手机→车机）：payload = JPEG
+- `0x02` CTRL（车机→手机）：payload = UTF-8 命令
+
+CTRL 命令：
+- `TOUCH|DOWN|x|y` / `TOUCH|MOVE|x|y` / `TOUCH|UP|x|y`（x,y 归一化 0..10000，相对画面）
+- `KEY|BACK|DOWN` / `KEY|BACK|UP`（车机返回键转发）
+- `QUALITY|n`、`PAUSE` / `RESUME`、`PING` / `PONG`
+
+车机端：触摸投屏画面即发送 TOUCH；返回键发送 KEY|BACK。  
+手机端：需在系统“无障碍”中开启 **CarCast Sender** 服务才允许注入触摸/按键（不启用也可正常投屏观看）。
+
+## Release
+推送 `v*` tag 自动构建并发布 APK 到 GitHub Release（见 `.github/workflows/release.yml`）。

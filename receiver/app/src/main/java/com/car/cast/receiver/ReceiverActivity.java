@@ -3,16 +3,20 @@ package com.car.cast.receiver;
 import android.app.Activity;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Matrix;
+import android.graphics.drawable.BitmapDrawable;
 import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.text.format.Formatter;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.ImageView;
 import android.widget.TextView;
 
 import java.io.DataInputStream;
+import java.io.DataOutputStream;
 import java.io.IOException;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
@@ -25,14 +29,24 @@ import java.util.Collections;
 
 /**
  * Car head-unit receiver (minSdk 14 / Android 4.0).
- * Video: TCP :PORT, each frame = 4-byte big-endian length + JPEG bytes.
- * Discovery: UDP beacon broadcast on :DISCOVERY_PORT every 2s so sender can auto-find.
- * Works over WiFi and USB tethering (wired) — both are just IP networks.
+ * Video: TCP :PORT. Discovery: UDP beacon :DISCOVERY_PORT.
+ *
+ * Frame protocol (both directions):
+ *   [1 byte type][4 bytes big-endian payload length][payload]
+ *   type 0x01 = VIDEO (sender->receiver), payload = JPEG bytes
+ *   type 0x02 = CTRL  (receiver->sender), payload = UTF-8 command
+ *
+ * CTRL commands:
+ *   TOUCH|DOWN|x|y / TOUCH|MOVE|x|y / TOUCH|UP|x|y  (x,y normalized 0..10000)
+ *   KEY|BACK|DOWN / KEY|BACK|UP
+ *   PING
  */
 public class ReceiverActivity extends Activity {
     public static final int PORT = 5000;
     public static final int DISCOVERY_PORT = 5001;
     private static final String BEACON_PREFIX = "CARCAST|";
+    private static final byte TYPE_VIDEO = 0x01;
+    private static final byte TYPE_CTRL = 0x02;
 
     private ImageView frameView;
     private View statusPanel;
@@ -41,6 +55,7 @@ public class ReceiverActivity extends Activity {
     private volatile boolean running;
     private ServerSocket serverSocket;
     private DatagramSocket beaconSocket;
+    private volatile DataOutputStream ctrlOut;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -53,6 +68,22 @@ public class ReceiverActivity extends Activity {
         statusText = (TextView) findViewById(R.id.status);
         ipText = (TextView) findViewById(R.id.ip);
         ipText.setText(getLocalIp() + ":" + PORT);
+
+        frameView.setOnTouchListener((v, ev) -> {
+            sendTouch(ev);
+            return true;
+        });
+    }
+
+    @Override
+    public void onBackPressed() {
+        // Forward BACK to phone when mirroring; long-press/real exit is via home.
+        if (ctrlOut != null) {
+            sendCtrl("KEY|BACK|DOWN");
+            sendCtrl("KEY|BACK|UP");
+        } else {
+            super.onBackPressed();
+        }
     }
 
     @Override
@@ -88,37 +119,109 @@ public class ReceiverActivity extends Activity {
 
     private void handleClient(Socket client) {
         DataInputStream in = null;
-        BitmapFactory.Options opts = new BitmapFactory.Options();
-        opts.inPreferredConfig = Bitmap.Config.RGB_565; // half memory vs ARGB_8888
+        DataOutputStream out = null;
         byte[] buf = new byte[128 * 1024];
         try {
             client.setTcpNoDelay(true);
             client.setReceiveBufferSize(256 * 1024);
+            client.setSendBufferSize(16 * 1024);
             in = new DataInputStream(client.getInputStream());
+            out = new DataOutputStream(client.getOutputStream());
+            ctrlOut = out;
             while (running) {
+                byte type = in.readByte();
                 int len = in.readInt();
                 if (len <= 0 || len > 8 * 1024 * 1024) throw new IOException("bad frame size: " + len);
-                if (buf.length < len) buf = new byte[len];
-                in.readFully(buf, 0, len);
-                // ponytail: inBitmap reuse avoids per-frame alloc; ceiling = same-size frames only (sender keeps fixed size), upgrade path = triple buffer.
-                opts.inBitmap = null; // API 14 inBitmap is restrictive; safe default is no-reuse. Keeps correctness.
-                opts.inSampleSize = 1;
-                final Bitmap bmp = BitmapFactory.decodeByteArray(buf, 0, len, opts);
-                if (bmp == null) continue;
-                runOnUiThread(() -> {
-                    statusPanel.setVisibility(View.GONE);
-                    ImageView v = frameView;
-                    Bitmap old = (v.getDrawable() instanceof android.graphics.drawable.BitmapDrawable)
-                            ? ((android.graphics.drawable.BitmapDrawable) v.getDrawable()).getBitmap() : null;
-                    v.setImageBitmap(bmp);
-                    if (old != null && old != bmp) old.recycle();
-                });
+                if (type == TYPE_VIDEO) {
+                    if (buf.length < len) buf = new byte[len];
+                    in.readFully(buf, 0, len);
+                    BitmapFactory.Options opts = new BitmapFactory.Options();
+                    opts.inPreferredConfig = Bitmap.Config.RGB_565;
+                    final Bitmap bmp = BitmapFactory.decodeByteArray(buf, 0, len, opts);
+                    if (bmp == null) continue;
+                    runOnUiThread(() -> {
+                        statusPanel.setVisibility(View.GONE);
+                        ImageView v = frameView;
+                        Bitmap old = (v.getDrawable() instanceof BitmapDrawable)
+                                ? ((BitmapDrawable) v.getDrawable()).getBitmap() : null;
+                        v.setImageBitmap(bmp);
+                        if (old != null && old != bmp) old.recycle();
+                    });
+                } else {
+                    // Unknown/control payload from sender (e.g. PONG): skip.
+                    skipFully(in, len);
+                }
             }
         } catch (IOException ignored) {
             // disconnect: fall back to accept loop
         } finally {
+            ctrlOut = null;
             try { if (in != null) in.close(); } catch (IOException ignored) { }
+            try { if (out != null) out.close(); } catch (IOException ignored) { }
             try { client.close(); } catch (IOException ignored) { }
+        }
+    }
+
+    private static void skipFully(DataInputStream in, int len) throws IOException {
+        int left = len;
+        while (left > 0) {
+            int n = (int) in.skip(left);
+            if (n <= 0) { in.readByte(); n = 1; }
+            left -= n;
+        }
+    }
+
+    private void sendTouch(MotionEvent ev) {
+        DataOutputStream out = ctrlOut;
+        if (out == null) return;
+        int action = ev.getActionMasked();
+        String name;
+        if (action == MotionEvent.ACTION_DOWN) name = "DOWN";
+        else if (action == MotionEvent.ACTION_MOVE) name = "MOVE";
+        else if (action == MotionEvent.ACTION_UP) name = "UP";
+        else if (action == MotionEvent.ACTION_CANCEL) name = "UP";
+        else return;
+
+        // Map touch to image coordinates (fitCenter).
+        int[] pt = mapToImage(ev.getX(), ev.getY());
+        if (pt == null) return;
+        sendCtrl("TOUCH|" + name + "|" + pt[0] + "|" + pt[1]);
+    }
+
+    /** Map view coords to normalized 0..10000 image coords, or null if outside image. */
+    private int[] mapToImage(float x, float y) {
+        if (!(frameView.getDrawable() instanceof BitmapDrawable)) return null;
+        Bitmap bmp = ((BitmapDrawable) frameView.getDrawable()).getBitmap();
+        if (bmp == null) return null;
+        Matrix m = frameView.getImageMatrix();
+        float[] vals = new float[9];
+        m.getValues(vals);
+        float scale = vals[Matrix.MSCALE_X];
+        float dx = vals[Matrix.MTRANS_X];
+        float dy = vals[Matrix.MTRANS_Y];
+        float imgW = bmp.getWidth() * scale;
+        float imgH = bmp.getHeight() * scale;
+        if (x < dx || x > dx + imgW || y < dy || y > dy + imgH) return null;
+        int nx = (int) ((x - dx) / imgW * 10000);
+        int ny = (int) ((y - dy) / imgH * 10000);
+        nx = Math.max(0, Math.min(10000, nx));
+        ny = Math.max(0, Math.min(10000, ny));
+        return new int[] { nx, ny };
+    }
+
+    private void sendCtrl(String cmd) {
+        final DataOutputStream out = ctrlOut;
+        if (out == null) return;
+        try {
+            byte[] payload = cmd.getBytes("UTF-8");
+            synchronized (out) {
+                out.writeByte(TYPE_CTRL);
+                out.writeInt(payload.length);
+                out.write(payload);
+                out.flush();
+            }
+        } catch (IOException ignored) {
+            ctrlOut = null;
         }
     }
 
@@ -131,9 +234,7 @@ public class ReceiverActivity extends Activity {
                 String name = Build.MODEL == null ? "CarReceiver" : Build.MODEL;
                 String msg = BEACON_PREFIX + name + "|" + ip + "|" + PORT;
                 byte[] data = msg.getBytes("UTF-8");
-                // Global broadcast (works for most WiFi / hotspot cases).
                 sendBeacon(data, "255.255.255.255");
-                // Per-interface broadcast covers USB tethering (rndis) where global broadcast may not route.
                 try {
                     for (NetworkInterface nif : Collections.list(NetworkInterface.getNetworkInterfaces())) {
                         if (!nif.isUp() || nif.isLoopback()) continue;
@@ -177,7 +278,6 @@ public class ReceiverActivity extends Activity {
     }
 
     private String getLocalIp() {
-        // Prefer non-loopback IPv4; works for WiFi and USB tethering (rndis).
         try {
             for (NetworkInterface nif : Collections.list(NetworkInterface.getNetworkInterfaces())) {
                 if (!nif.isUp() || nif.isLoopback()) continue;

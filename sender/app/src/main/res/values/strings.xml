@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">CarCast Sender</string>
+    <string name="accessibility_desc">允许车机端回传触摸/按键控制手机（CarCast）</string>
 </resources>

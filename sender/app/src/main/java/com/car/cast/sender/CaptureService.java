@@ -22,6 +22,7 @@ import android.util.DisplayMetrics;
 import android.view.WindowManager;
 
 import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -40,9 +41,12 @@ public class CaptureService extends Service {
 
     private static final String CHANNEL_ID = "carcast";
     private static final int NOTIF_ID = 1;
+    private static final byte TYPE_VIDEO = 0x01;
+    private static final byte TYPE_CTRL = 0x02;
 
     private final AtomicBoolean busy = new AtomicBoolean(false);
     private volatile boolean running;
+    private volatile boolean paused;
     private HandlerThread thread;
     private Handler handler;
     private MediaProjection projection;
@@ -50,12 +54,11 @@ public class CaptureService extends Service {
     private ImageReader imageReader;
     private Socket socket;
     private DataOutputStream out;
+    private DataInputStream in;
     private int quality = 55;
     private int maxSize = 960;
-    // Reused to avoid per-frame GC pressure.
     private final DirectByteArrayOutputStream jpegBuf = new DirectByteArrayOutputStream(256 * 1024);
 
-    /** Exposes internal buffer to avoid ByteArrayOutputStream.toByteArray() copy. */
     static class DirectByteArrayOutputStream extends ByteArrayOutputStream {
         DirectByteArrayOutputStream(int size) { super(size); }
         byte[] buf() { return buf; }
@@ -79,6 +82,7 @@ public class CaptureService extends Service {
 
         stopCapture();
         running = true;
+        paused = false;
         thread = new HandlerThread("carcast-cap");
         thread.start();
         handler = new Handler(thread.getLooper());
@@ -93,6 +97,8 @@ public class CaptureService extends Service {
             socket.setTcpNoDelay(true);
             socket.setSendBufferSize(256 * 1024);
             out = new DataOutputStream(socket.getOutputStream());
+            in = new DataInputStream(socket.getInputStream());
+            new Thread(this::controlLoop, "carcast-ctrl").start();
 
             MediaProjectionManager mpm = (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
             projection = mpm.getMediaProjection(resultCode, resultData);
@@ -109,7 +115,6 @@ public class CaptureService extends Service {
             int outW = makeEven(Math.max(320, Math.round(srcW * scale)));
             int outH = makeEven(Math.max(240, Math.round(srcH * scale)));
 
-            // maxImages=2 + acquireLatestImage() = keep only freshest frame.
             imageReader = ImageReader.newInstance(outW, outH, PixelFormat.RGBA_8888, 2);
             imageReader.setOnImageAvailableListener(reader -> onImage(reader), handler);
             virtualDisplay = projection.createVirtualDisplay(
@@ -122,13 +127,73 @@ public class CaptureService extends Service {
         }
     }
 
+    private void controlLoop() {
+        try {
+            while (running) {
+                byte type = in.readByte();
+                int len = in.readInt();
+                if (len < 0 || len > 1024 * 1024) break;
+                byte[] payload = new byte[len];
+                in.readFully(payload);
+                if (type == TYPE_CTRL) handleCtrl(new String(payload, "UTF-8"));
+            }
+        } catch (Exception ignored) {
+            // socket closed or disconnected
+        }
+    }
+
+    private void handleCtrl(String cmd) {
+        if (cmd == null) return;
+        try {
+            if (cmd.startsWith("TOUCH|")) {
+                // TOUCH|DOWN|x|y  (normalized 0..10000)
+                String[] p = cmd.split("\\|");
+                if (p.length == 4) {
+                    String action = p[1];
+                    float nx = Integer.parseInt(p[2]) / 10000f;
+                    float ny = Integer.parseInt(p[3]) / 10000f;
+                    ControlAccessibilityService svc = ControlAccessibilityService.instance;
+                    if (svc != null) svc.injectTouch(action, nx, ny);
+                }
+            } else if (cmd.startsWith("KEY|")) {
+                String[] p = cmd.split("\\|");
+                if (p.length == 3) {
+                    ControlAccessibilityService svc = ControlAccessibilityService.instance;
+                    if (svc != null) svc.injectKey(p[1], p[2]);
+                }
+            } else if (cmd.startsWith("QUALITY|")) {
+                quality = Math.max(10, Math.min(100, Integer.parseInt(cmd.substring(8).trim())));
+            } else if ("PAUSE".equals(cmd)) {
+                paused = true;
+            } else if ("RESUME".equals(cmd)) {
+                paused = false;
+            } else if ("PING".equals(cmd)) {
+                sendCtrl("PONG");
+            }
+        } catch (Exception ignored) { }
+    }
+
+    private void sendCtrl(String msg) {
+        try {
+            byte[] payload = msg.getBytes("UTF-8");
+            synchronized (this) {
+                if (out == null) return;
+                out.writeByte(TYPE_CTRL);
+                out.writeInt(payload.length);
+                out.write(payload);
+                out.flush();
+            }
+        } catch (Exception ignored) { }
+    }
+
     private void onImage(ImageReader reader) {
         if (!running) return;
         Image image = null;
         try {
-            image = reader.acquireLatestImage(); // drops stale frames
+            image = reader.acquireLatestImage();
             if (image == null) return;
-            if (!busy.compareAndSet(false, true)) return; // sender behind -> drop
+            if (paused) return;
+            if (!busy.compareAndSet(false, true)) return;
             try {
                 Bitmap bmp = toBitmap(image);
                 jpegBuf.reset();
@@ -136,6 +201,7 @@ public class CaptureService extends Service {
                 bmp.recycle();
                 synchronized (this) {
                     if (out == null) return;
+                    out.writeByte(TYPE_VIDEO);
                     out.writeInt(jpegBuf.len());
                     out.write(jpegBuf.buf(), 0, jpegBuf.len());
                     out.flush();
@@ -195,6 +261,7 @@ public class CaptureService extends Service {
         if (projection != null) { projection.stop(); projection = null; }
         synchronized (this) {
             if (out != null) { try { out.close(); } catch (IOException ignored) { } out = null; }
+            if (in != null) { try { in.close(); } catch (IOException ignored) { } in = null; }
             if (socket != null) { try { socket.close(); } catch (IOException ignored) { } socket = null; }
         }
         if (thread != null) { thread.quitSafely(); thread = null; handler = null; }

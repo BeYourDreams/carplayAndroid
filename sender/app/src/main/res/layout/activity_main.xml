@@ -16,7 +16,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginTop="4dp"
-        android:text="自动发现车机(同WiFi/USB有线共享网络)，点选即可"
+        android:text="自动发现车机(同WiFi/USB有线共享网络)，点选即可；车机端触控回传需在系统开启本应用无障碍服务"
         android:textSize="13sp" />
 
     <TextView
