@@ -183,17 +183,12 @@ public class ReceiverActivity extends Activity {
     }
 
     private void sendTouch(MotionEvent ev) {
-        DataOutputStream out = ctrlOut;
-        if (out == null) return;
+        if (ctrlOut == null) return;
         int action = ev.getActionMasked();
         String name;
         if (action == MotionEvent.ACTION_DOWN) name = "DOWN";
-        else if (action == MotionEvent.ACTION_MOVE) name = "MOVE";
-        else if (action == MotionEvent.ACTION_UP) name = "UP";
-        else if (action == MotionEvent.ACTION_CANCEL) name = "UP";
-        else return;
-
-        // Map touch to image coordinates (fitCenter).
+        else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) name = "UP";
+        else return; // MOVE skipped: sender dispatches on UP; avoids UI-thread flood
         int[] pt = mapToImage(ev.getX(), ev.getY());
         if (pt == null) return;
         sendCtrl("TOUCH|" + name + "|" + pt[0] + "|" + pt[1]);
@@ -220,20 +215,23 @@ public class ReceiverActivity extends Activity {
         return new int[] { nx, ny };
     }
 
-    private void sendCtrl(String cmd) {
+    private void sendCtrl(final String cmd) {
         final DataOutputStream out = ctrlOut;
         if (out == null) return;
-        try {
-            byte[] payload = cmd.getBytes("UTF-8");
-            synchronized (out) {
-                out.writeByte(TYPE_CTRL);
-                out.writeInt(payload.length);
-                out.write(payload);
-                out.flush();
+        // ponytail: network off UI thread; ceiling = per-tap thread, fine for DOWN/UP only; upgrade path = single sender looper.
+        new Thread(() -> {
+            try {
+                byte[] payload = cmd.getBytes("UTF-8");
+                synchronized (out) {
+                    out.writeByte(TYPE_CTRL);
+                    out.writeInt(payload.length);
+                    out.write(payload);
+                    out.flush();
+                }
+            } catch (Exception ignored) {
+                ctrlOut = null;
             }
-        } catch (IOException ignored) {
-            ctrlOut = null;
-        }
+        }, "ctrl-send").start();
     }
 
     private void beaconLoop() {
