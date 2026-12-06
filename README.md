@@ -28,7 +28,7 @@ TCP，默认端口 `5000`。每帧：`4 字节大端长度 + JPEG 字节`。
 ## 构建
 两个目录各自是独立 Android Gradle 工程，用 Android Studio 打开对应目录直接构建。
 
-- receiver: `minSdk 14`, `targetSdk 14`, 无第三方依赖
+- receiver: `minSdk 14`, `targetSdk 28`, 无第三方依赖
 - sender: `minSdk 21`, `targetSdk 34`, 无第三方依赖
 
 
