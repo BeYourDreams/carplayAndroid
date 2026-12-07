@@ -79,6 +79,7 @@ public class ReceiverActivity extends Activity {
         });
 
         final TextView modeBtn = (TextView) findViewById(R.id.mode_btn);
+        View updateBtn = findViewById(R.id.update_btn);
         try { startService(new Intent(this, KeepAliveService.class)); } catch (Exception ignored) { }
         Updater.check(this, "receiver");
         modeBtn.setOnClickListener(v -> {
@@ -87,7 +88,9 @@ public class ReceiverActivity extends Activity {
             else if (displayMode == 1) { frameView.setScaleType(ImageView.ScaleType.CENTER_CROP); modeBtn.setText("适配:FILL"); }
             else { frameView.setScaleType(ImageView.ScaleType.FIT_XY); modeBtn.setText("适配:拉伸"); }
         });
-        modeBtn.setOnLongClickListener(v -> { android.widget.Toast.makeText(this, "正在检查更新…", android.widget.Toast.LENGTH_SHORT).show(); Updater.check(this, "receiver", false); return true; });
+        View.OnClickListener doUpdate = v -> { android.widget.Toast.makeText(this, "正在检查更新…", android.widget.Toast.LENGTH_SHORT).show(); Updater.check(this, "receiver", false); };
+        if (updateBtn != null) updateBtn.setOnClickListener(doUpdate);
+        modeBtn.setOnLongClickListener(v -> { doUpdate.onClick(v); return true; });
     }
 
     @Override
@@ -104,17 +107,19 @@ public class ReceiverActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        running = true;
-        new Thread(this::acceptLoop, "receiver-accept").start();
-        new Thread(this::beaconLoop, "receiver-beacon").start();
+        if (!running) {
+            running = true;
+            new Thread(this::acceptLoop, "receiver-accept").start();
+            new Thread(this::beaconLoop, "receiver-beacon").start();
+        }
     }
 
     @Override
-    protected void onPause() {
+    protected void onDestroy() {
         running = false;
         closeServer();
         closeBeacon();
-        super.onPause();
+        super.onDestroy();
     }
 
     private void acceptLoop() {

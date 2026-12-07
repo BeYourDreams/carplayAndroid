@@ -96,4 +96,20 @@ public class ControlAccessibilityService extends AccessibilityService {
         GestureDescription gd = new GestureDescription.Builder().addStroke(stroke).build();
         dispatchGesture(gd, null, null);
     }
+
+    // ponytail: API 30+ can target a virtual display; ceiling = tap only, no drag state per display.
+    public void injectTouchOnDisplay(String action, float nx, float ny, int displayId) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return;
+        Point size = screenSize();
+        if (size == null) return;
+        float x = clamp(nx, 0f, 1f) * (size.x - 1);
+        float y = clamp(ny, 0f, 1f) * (size.y - 1);
+        Path p = new Path();
+        p.moveTo(x, y);
+        GestureDescription.StrokeDescription stroke = new GestureDescription.StrokeDescription(p, 0, 1);
+        GestureDescription.Builder builder = new GestureDescription.Builder();
+        builder.addStroke(stroke);
+        builder.setDisplayId(displayId);
+        dispatchGesture(builder.build(), null, null);
+    }
 }

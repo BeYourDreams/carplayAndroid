@@ -67,6 +67,7 @@ public class MainActivity extends Activity {
         ListView list = (ListView) findViewById(R.id.device_list);
         Button startBtn = (Button) findViewById(R.id.start_btn);
         Button stopBtn = (Button) findViewById(R.id.stop_btn);
+        Button desktopBtn = (Button) findViewById(R.id.desktop_btn);
 
         String last = getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_LAST_ADDR, "");
         if (last != null && !last.isEmpty()) ipInput.setText(last);
@@ -88,9 +89,11 @@ public class MainActivity extends Activity {
             }
         });
 
-        startBtn.setOnClickListener(v -> requestCapture());
+        startBtn.setOnClickListener(v -> { stopService(new Intent(this, DesktopService.class)); requestCapture(); });
+        if (desktopBtn != null) desktopBtn.setOnClickListener(v -> startDesktop());
         stopBtn.setOnClickListener(v -> {
             stopService(new Intent(this, CaptureService.class));
+            stopService(new Intent(this, DesktopService.class));
             setMirroring(false, "已断开");
         });
 
@@ -323,6 +326,38 @@ public class MainActivity extends Activity {
         MediaProjectionManager mpm = (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
         startActivityForResult(mpm.createScreenCaptureIntent(), REQ_CAPTURE);
         status.setText("请求录屏权限…");
+    }
+
+    private void startDesktop() {
+        String addr = ipInput.getText().toString().trim();
+        String host = addr;
+        int port = 5000;
+        int colon = addr.lastIndexOf(':');
+        if (colon > 0) {
+            host = addr.substring(0, colon);
+            try { port = Integer.parseInt(addr.substring(colon + 1).trim()); } catch (NumberFormatException ignored) { }
+        }
+        if (host.isEmpty()) { status.setText("请先选择或输入车机地址"); return; }
+        int quality = 60;
+        try { quality = Math.max(10, Math.min(100, Integer.parseInt(qualityInput.getText().toString().trim()))); }
+        catch (NumberFormatException ignored) { }
+        int maxSize = 1280;
+        try { maxSize = Math.max(480, Math.min(1920, Integer.parseInt(maxSizeInput.getText().toString().trim()))); }
+        catch (NumberFormatException ignored) { }
+
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(KEY_LAST_ADDR, addr).apply();
+        stopService(new Intent(this, CaptureService.class));
+
+        Intent svc = new Intent(this, DesktopService.class);
+        svc.setAction(DesktopService.ACTION_START);
+        svc.putExtra(DesktopService.EXTRA_HOST, host);
+        svc.putExtra(DesktopService.EXTRA_PORT, port);
+        svc.putExtra(DesktopService.EXTRA_QUALITY, quality);
+        svc.putExtra(DesktopService.EXTRA_MAX_SIZE, maxSize);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(svc);
+        else startService(svc);
+        setMirroring(true, "桌面投屏中 -> " + host + ":" + port + "（后台启动应用，不占手机）");
+        Toast.makeText(this, "桌面投屏已启动：车机显示自绘桌面，点应用后台运行", Toast.LENGTH_LONG).show();
     }
 
     @Override

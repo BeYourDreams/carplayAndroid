@@ -1,0 +1,586 @@
+package com.car.cast.sender;
+
+import android.app.ActivityOptions;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.Service;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.ResolveInfo;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.LinearGradient;
+import android.graphics.Paint;
+import android.graphics.PixelFormat;
+import android.graphics.RectF;
+import android.graphics.Shader;
+import android.graphics.Typeface;
+import android.hardware.display.DisplayManager;
+import android.hardware.display.VirtualDisplay;
+import android.media.Image;
+import android.media.ImageReader;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.os.IBinder;
+import android.util.DisplayMetrics;
+import android.view.WindowManager;
+import android.widget.Toast;
+
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.nio.ByteBuffer;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/**
+ * CarLife-like self-drawn desktop: renders a launcher and streams it to the receiver.
+ * Apps can be launched on a VirtualDisplay (API 26+) so the phone screen stays free.
+ */
+public class DesktopService extends Service {
+    public static final String ACTION_START = "com.car.cast.sender.DESKTOP_START";
+    public static final String ACTION_STOP = "com.car.cast.sender.DESKTOP_STOP";
+    public static final String EXTRA_HOST = "host";
+    public static final String EXTRA_PORT = "port";
+    public static final String EXTRA_MAX_SIZE = "maxSize";
+    public static final String EXTRA_QUALITY = "quality";
+
+    private static final String CHANNEL_ID = "carcast_desktop";
+    private static final int NOTIF_ID = 3;
+    private static final byte TYPE_VIDEO = 0x01;
+    private static final byte TYPE_CTRL = 0x02;
+
+    private static final int W = 1280;
+    private static final int H = 720;
+
+    private volatile boolean running;
+    private volatile boolean inLauncher = true;
+    private volatile boolean inAllApps = false;
+    private volatile int allAppsPage = 0;
+    private Socket socket;
+    private DataOutputStream out;
+    private DataInputStream in;
+    private int quality = 60;
+    private int maxSize = 1280;
+
+    private HandlerThread capThread;
+    private Handler capHandler;
+    private VirtualDisplay virtualDisplay;
+    private ImageReader imageReader;
+    private final AtomicBoolean busy = new AtomicBoolean(false);
+    private final DirectByteArrayOutputStream jpegBuf = new DirectByteArrayOutputStream(256 * 1024);
+
+    private final List<AppEntry> homeEntries = new ArrayList<AppEntry>();
+    private List<AppEntry> installedApps = new ArrayList<AppEntry>();
+    private int vdDisplayId = -1;
+
+    static class DirectByteArrayOutputStream extends ByteArrayOutputStream {
+        DirectByteArrayOutputStream(int size) { super(size); }
+        byte[] buf() { return buf; }
+        int len() { return count; }
+    }
+
+    static class AppEntry {
+        String label;
+        String icon; // emoji
+        Intent intent;
+        AppEntry(String label, String icon, Intent intent) { this.label = label; this.icon = icon; this.intent = intent; }
+    }
+
+    @Override public IBinder onBind(Intent intent) { return null; }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent == null || ACTION_STOP.equals(intent.getAction())) { stopSelf(); return START_NOT_STICKY; }
+        if (!ACTION_START.equals(intent.getAction())) return START_NOT_STICKY;
+        startForegroundNotif();
+        final String host = intent.getStringExtra(EXTRA_HOST);
+        final int port = intent.getIntExtra(EXTRA_PORT, 5000);
+        quality = Math.max(10, Math.min(100, intent.getIntExtra(EXTRA_QUALITY, 60)));
+        maxSize = Math.max(480, Math.min(1920, intent.getIntExtra(EXTRA_MAX_SIZE, 1280)));
+        stopDesktop();
+        running = true;
+        inLauncher = true;
+        inAllApps = false;
+        allAppsPage = 0;
+        buildHomeEntries();
+        new Thread(() -> runDesktop(host, port), "carcast-desktop").start();
+        return START_STICKY;
+    }
+
+    private void runDesktop(String host, int port) {
+        try {
+            socket = new Socket();
+            socket.connect(new InetSocketAddress(host, port), 5000);
+            socket.setTcpNoDelay(true);
+            socket.setSendBufferSize(256 * 1024);
+            out = new DataOutputStream(socket.getOutputStream());
+            in = new DataInputStream(socket.getInputStream());
+            sendLauncherFrame();
+            controlLoop();
+        } catch (Exception ignored) {
+        } finally {
+            running = false;
+            stopSelf();
+        }
+    }
+
+    private void controlLoop() {
+        try {
+            while (running) {
+                byte type = in.readByte();
+                int len = in.readInt();
+                if (len < 0 || len > 1024 * 1024) break;
+                byte[] payload = new byte[len];
+                in.readFully(payload);
+                if (type != TYPE_CTRL) continue;
+                handleCtrl(new String(payload, "UTF-8"));
+            }
+        } catch (Exception ignored) { }
+    }
+
+    private void handleCtrl(String cmd) {
+        if (cmd == null) return;
+        try {
+            if (cmd.startsWith("TOUCH|")) {
+                String[] p = cmd.split("\\|");
+                if (p.length != 4) return;
+                String action = p[1];
+                float nx = Integer.parseInt(p[2]) / 10000f;
+                float ny = Integer.parseInt(p[3]) / 10000f;
+                onTouch(action, nx, ny);
+            } else if (cmd.startsWith("KEY|")) {
+                String[] p = cmd.split("\\|");
+                if (p.length == 3) onKey(p[1], p[2]);
+            } else if ("PING".equals(cmd)) {
+                sendCtrl("PONG");
+            }
+        } catch (Exception ignored) { }
+    }
+
+    private void onTouch(String action, float nx, float ny) {
+        if (!"UP".equals(action)) return; // act on UP only
+        if (inLauncher) {
+            handleLauncherTap(nx, ny);
+        } else {
+            injectTouchToVirtualDisplay(nx, ny);
+        }
+    }
+
+    // ponytail: synthesize DOWN+UP; ceiling = no drag/scroll, fine for launcher-style taps; upgrade path = queue DOWN/MOVE/UP.
+    private void injectTouchToVirtualDisplay(float nx, float ny) {
+        ControlAccessibilityService svc = ControlAccessibilityService.instance;
+        if (svc == null) { toast("请先开启 CarCast 无障碍服务"); return; }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || vdDisplayId < 0) {
+            toast("当前系统不支持后台触控(需 Android 11+)");
+            return;
+        }
+        svc.injectTouchOnDisplay("DOWN", nx, ny, vdDisplayId);
+        svc.injectTouchOnDisplay("UP", nx, ny, vdDisplayId);
+    }
+
+    private void onKey(String key, String action) {
+        if (!"BACK".equals(key) || !"UP".equals(action)) return;
+        if (inLauncher) {
+            if (inAllApps) { inAllApps = false; sendLauncherFrame(); }
+            return;
+        }
+        // back to launcher
+        showLauncher();
+    }
+
+    private void handleLauncherTap(float nx, float ny) {
+        if (inAllApps) { handleAllAppsTap(nx, ny); return; }
+        int cols = 4, rows = 2;
+        float marginX = 80f / W, marginY = 150f / H;
+        float gridW = 1f - marginX * 2;
+        float gridH = 1f - marginY - 90f / H;
+        int col = (int) ((nx - marginX) / gridW * cols);
+        int row = (int) ((ny - marginY) / gridH * rows);
+        if (col < 0 || col >= cols || row < 0 || row >= rows) return;
+        int idx = row * cols + col;
+        if (idx < 0 || idx >= homeEntries.size()) return;
+        AppEntry e = homeEntries.get(idx);
+        if ("__ALL__".equals(e.label)) { showAllApps(); return; }
+        if ("__MIRROR__".equals(e.label)) { toast("请返回手机端点“镜像投屏”"); return; }
+        if (e.intent != null) launchEntry(e);
+    }
+
+    private void handleAllAppsTap(float nx, float ny) {
+        // bottom bar: back / prev / next
+        if (ny > 0.88f) {
+            if (nx < 0.33f) { inAllApps = false; sendLauncherFrame(); }
+            else if (nx < 0.66f) { if (allAppsPage > 0) { allAppsPage--; sendLauncherFrame(); } }
+            else { int per = 8; if ((allAppsPage + 1) * per < installedApps.size()) { allAppsPage++; sendLauncherFrame(); } }
+            return;
+        }
+        int cols = 4, rows = 2, per = cols * rows;
+        float marginX = 80f / W, marginY = 140f / H;
+        float gridW = 1f - marginX * 2;
+        float gridH = 0.86f - marginY;
+        int col = (int) ((nx - marginX) / gridW * cols);
+        int row = (int) ((ny - marginY) / gridH * rows);
+        if (col < 0 || col >= cols || row < 0 || row >= rows) return;
+        int idx = allAppsPage * per + row * cols + col;
+        if (idx < 0 || idx >= installedApps.size()) return;
+        launchEntry(installedApps.get(idx));
+    }
+
+    private void launchEntry(AppEntry e) {
+        if (Build.VERSION.SDK_INT < 26) {
+            // no virtual display launch; fall back to normal launch
+            try { e.intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); startActivity(e.intent); toast("已在手机上启动: " + e.label); }
+            catch (Exception ex) { toast("启动失败: " + e.label); }
+            return;
+        }
+        launchOnVirtualDisplay(e);
+    }
+
+    private void launchOnVirtualDisplay(AppEntry e) {
+        try {
+            stopVirtualDisplay();
+            DisplayMetrics dm = new DisplayMetrics();
+            ((WindowManager) getSystemService(Context.WINDOW_SERVICE)).getDefaultDisplay().getRealMetrics(dm);
+            int srcW = dm.widthPixels, srcH = dm.heightPixels;
+            float scale = Math.min(1f, (float) maxSize / (float) Math.max(srcW, srcH));
+            int outW = makeEven(Math.max(320, Math.round(srcW * scale)));
+            int outH = makeEven(Math.max(240, Math.round(srcH * scale)));
+
+            capThread = new HandlerThread("carcast-vd");
+            capThread.start();
+            capHandler = new Handler(capThread.getLooper());
+
+            imageReader = ImageReader.newInstance(outW, outH, PixelFormat.RGBA_8888, 2);
+            imageReader.setOnImageAvailableListener(reader -> onImage(reader), capHandler);
+            DisplayManager displayManager = (DisplayManager) getSystemService(Context.DISPLAY_SERVICE);
+            virtualDisplay = displayManager.createVirtualDisplay(
+                    "carcast-vd", outW, outH, dm.densityDpi,
+                    imageReader.getSurface(),
+                    DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC);
+            if (virtualDisplay == null || virtualDisplay.getDisplay() == null) throw new IOException("VirtualDisplay null");
+            vdDisplayId = virtualDisplay.getDisplay().getDisplayId();
+            inLauncher = false;
+            inAllApps = false;
+
+            Intent launch = new Intent(e.intent);
+            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            ActivityOptions opts = ActivityOptions.makeBasic();
+            opts.setLaunchDisplayId(vdDisplayId);
+            startActivity(launch, opts.toBundle());
+        } catch (Exception ex) {
+            stopVirtualDisplay();
+            inLauncher = true;
+            toast("后台启动失败，已回到桌面");
+            sendLauncherFrame();
+        }
+    }
+
+    private void onImage(ImageReader reader) {
+        if (!running || inLauncher) return;
+        Image image = null;
+        try {
+            image = reader.acquireLatestImage();
+            if (image == null) return;
+            if (!busy.compareAndSet(false, true)) return;
+            try {
+                Bitmap bmp = toBitmap(image);
+                jpegBuf.reset();
+                bmp.compress(Bitmap.CompressFormat.JPEG, quality, jpegBuf);
+                bmp.recycle();
+                sendVideoFrame(jpegBuf.buf(), jpegBuf.len());
+            } finally {
+                busy.set(false);
+            }
+        } catch (Throwable t) {
+            running = false;
+        } finally {
+            if (image != null) image.close();
+        }
+    }
+
+    private static Bitmap toBitmap(Image image) {
+        Image.Plane plane = image.getPlanes()[0];
+        ByteBuffer buffer = plane.getBuffer();
+        int rowStride = plane.getRowStride();
+        int pixelStride = plane.getPixelStride();
+        int rowPadding = rowStride - pixelStride * image.getWidth();
+        int bmpWidth = image.getWidth() + rowPadding / pixelStride;
+        Bitmap bmp = Bitmap.createBitmap(bmpWidth, image.getHeight(), Bitmap.Config.ARGB_8888);
+        bmp.copyPixelsFromBuffer(buffer);
+        if (bmpWidth == image.getWidth()) return bmp;
+        Bitmap cropped = Bitmap.createBitmap(bmp, 0, 0, image.getWidth(), image.getHeight());
+        bmp.recycle();
+        return cropped;
+    }
+
+    private void showLauncher() {
+        inLauncher = true;
+        inAllApps = false;
+        stopVirtualDisplay();
+        sendLauncherFrame();
+    }
+
+    private void showAllApps() {
+        if (installedApps.isEmpty()) loadInstalledApps();
+        inAllApps = true;
+        allAppsPage = 0;
+        sendLauncherFrame();
+    }
+
+    private void buildHomeEntries() {
+        homeEntries.clear();
+        homeEntries.add(new AppEntry("导航", "🧭", navIntent()));
+        homeEntries.add(new AppEntry("音乐", "🎵", musicIntent()));
+        homeEntries.add(new AppEntry("电话", "📞", new Intent(Intent.ACTION_DIAL)));
+        homeEntries.add(new AppEntry("微信", "💬", pkgIntent(new String[]{"com.tencent.mm", "com.tencent.mobileqq"})));
+        homeEntries.add(new AppEntry("浏览器", "🌐", new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.baidu.com"))));
+        homeEntries.add(new AppEntry("视频", "▶", pkgIntent(new String[]{"com.qiyi.video", "com.tencent.qqlive", "com.youku.phone", "tv.danmaku.bili", "com.ss.android.ugc.aweme"})));
+        homeEntries.add(new AppEntry("__MIRROR__", "📱", null)); // hint tile
+        homeEntries.add(new AppEntry("__ALL__", "▦", null));
+    }
+
+    private Intent navIntent() {
+        Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q="));
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        return i;
+    }
+
+    private Intent musicIntent() {
+        Intent i = new Intent(Intent.ACTION_MAIN);
+        i.addCategory(Intent.CATEGORY_APP_MUSIC);
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        return i;
+    }
+
+    private Intent pkgIntent(String[] pkgs) {
+        for (String pkg : pkgs) {
+            Intent i = getPackageManager().getLaunchIntentForPackage(pkg);
+            if (i != null) { i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); return i; }
+        }
+        return null;
+    }
+
+    private void loadInstalledApps() {
+        installedApps = new ArrayList<AppEntry>();
+        try {
+            Intent q = new Intent(Intent.ACTION_MAIN);
+            q.addCategory(Intent.CATEGORY_LAUNCHER);
+            List<ResolveInfo> infos = getPackageManager().queryIntentActivities(q, 0);
+            Collections.sort(infos, (a, b) -> {
+                String la = String.valueOf(a.loadLabel(getPackageManager()));
+                String lb = String.valueOf(b.loadLabel(getPackageManager()));
+                return la.compareToIgnoreCase(lb);
+            });
+            for (ResolveInfo ri : infos) {
+                String label = String.valueOf(ri.loadLabel(getPackageManager()));
+                Intent launch = new Intent(Intent.ACTION_MAIN);
+                launch.addCategory(Intent.CATEGORY_LAUNCHER);
+                launch.setClassName(ri.activityInfo.packageName, ri.activityInfo.name);
+                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                installedApps.add(new AppEntry(label, "●", launch));
+            }
+        } catch (Exception ignored) { }
+    }
+
+    private void sendLauncherFrame() {
+        try {
+            Bitmap bmp = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
+            Canvas c = new Canvas(bmp);
+            drawLauncher(c);
+            jpegBuf.reset();
+            bmp.compress(Bitmap.CompressFormat.JPEG, quality, jpegBuf);
+            bmp.recycle();
+            sendVideoFrame(jpegBuf.buf(), jpegBuf.len());
+        } catch (Exception ignored) { }
+    }
+
+    private void drawLauncher(Canvas c) {
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        // background
+        p.setShader(new LinearGradient(0, 0, 0, H, Color.parseColor("#111318"), Color.parseColor("#1A2230"), Shader.TileMode.CLAMP));
+        c.drawRect(0, 0, W, H, p);
+        p.setShader(null);
+
+        // header
+        p.setColor(Color.parseColor("#4FC3F7"));
+        p.setTextSize(26);
+        p.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
+        c.drawText("CarCast", 60, 58, p);
+        p.setColor(Color.parseColor("#E6EAF0"));
+        p.setTextSize(44);
+        c.drawText(inAllApps ? "全部应用" : "车载桌面", 60, 108, p);
+
+        p.setColor(Color.parseColor("#9AA7B4"));
+        p.setTextSize(22);
+        String hint = inAllApps ? "点按启动（后台运行，不占手机）  ·  右下角下一页" : "点按应用将在后台启动并投到车机，手机可继续使用";
+        c.drawText(hint, 400, 100, p);
+
+        if (inAllApps) drawAllApps(c, p); else drawHome(c, p);
+    }
+
+    private void drawHome(Canvas c, Paint p) {
+        int cols = 4, rows = 2;
+        float marginX = 80, marginTop = 150, marginBottom = 90;
+        float gridW = W - marginX * 2;
+        float gridH = H - marginTop - marginBottom;
+        float cellW = gridW / cols;
+        float cellH = gridH / rows;
+        for (int i = 0; i < homeEntries.size() && i < cols * rows; i++) {
+            int row = i / cols, col = i % cols;
+            float x = marginX + col * cellW;
+            float y = marginTop + row * cellH;
+            drawTile(c, p, x + 12, y + 12, cellW - 24, cellH - 24, homeEntries.get(i));
+        }
+        // footer
+        p.setColor(Color.parseColor("#6B7785"));
+        p.setTextSize(20);
+        String foot = Build.VERSION.SDK_INT >= 26 ? "后台虚拟屏模式可用" : "当前系统版本较低：应用将在手机前台启动";
+        c.drawText(foot, 60, H - 30, p);
+    }
+
+    private void drawAllApps(Canvas c, Paint p) {
+        int cols = 4, rows = 2, per = cols * rows;
+        float marginX = 80, marginTop = 140, bottomBar = H * 0.88f;
+        float gridW = W - marginX * 2;
+        float gridH = bottomBar - marginTop - 10;
+        float cellW = gridW / cols;
+        float cellH = gridH / rows;
+        int start = allAppsPage * per;
+        for (int i = 0; i < per && start + i < installedApps.size(); i++) {
+            int row = i / cols, col = i % cols;
+            float x = marginX + col * cellW;
+            float y = marginTop + row * cellH;
+            drawTile(c, p, x + 12, y + 12, cellW - 24, cellH - 24, installedApps.get(start + i));
+        }
+        // bottom bar
+        drawButton(c, p, 60, bottomBar + 10, 280, 64, "返回");
+        drawButton(c, p, W / 2f - 140, bottomBar + 10, 280, 64, "上一页");
+        drawButton(c, p, W - 340, bottomBar + 10, 280, 64, "下一页");
+        p.setColor(Color.parseColor("#9AA7B4"));
+        p.setTextSize(20);
+        String info = (start + 1) + "-" + Math.min(start + per, installedApps.size()) + " / " + installedApps.size();
+        c.drawText(info, W / 2f - 40, bottomBar - 6, p);
+    }
+
+    private void drawTile(Canvas c, Paint p, float x, float y, float w, float h, AppEntry e) {
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(Color.parseColor("#243042"));
+        c.drawRoundRect(new RectF(x, y, x + w, y + h), 22, 22, p);
+        p.setColor(Color.parseColor("#3A4A5E"));
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(2);
+        c.drawRoundRect(new RectF(x, y, x + w, y + h), 22, 22, p);
+        p.setStyle(Paint.Style.FILL);
+
+        String icon = e.icon;
+        String label = e.label;
+        if ("__ALL__".equals(label)) label = "全部应用";
+        if ("__MIRROR__".equals(label)) { label = "镜像模式"; icon = "📱"; }
+
+        p.setColor(Color.WHITE);
+        p.setTextSize(44);
+        p.setTextAlign(Paint.Align.CENTER);
+        c.drawText(icon, x + w / 2f, y + h * 0.45f, p);
+        p.setColor(Color.parseColor("#E6EAF0"));
+        p.setTextSize(26);
+        p.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.NORMAL));
+        String show = label.length() > 8 ? label.substring(0, 8) + "…" : label;
+        c.drawText(show, x + w / 2f, y + h * 0.75f, p);
+        p.setTextAlign(Paint.Align.LEFT);
+    }
+
+    private void drawButton(Canvas c, Paint p, float x, float y, float w, float h, String text) {
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(Color.parseColor("#2E3B4E"));
+        c.drawRoundRect(new RectF(x, y, x + w, y + h), 16, 16, p);
+        p.setColor(Color.parseColor("#E6EAF0"));
+        p.setTextSize(24);
+        p.setTextAlign(Paint.Align.CENTER);
+        c.drawText(text, x + w / 2f, y + h * 0.62f, p);
+        p.setTextAlign(Paint.Align.LEFT);
+    }
+
+    private void sendVideoFrame(byte[] data, int len) throws IOException {
+        synchronized (this) {
+            if (out == null) return;
+            out.writeByte(TYPE_VIDEO);
+            out.writeInt(len);
+            out.write(data, 0, len);
+            out.flush();
+        }
+    }
+
+    private void sendCtrl(String msg) {
+        try {
+            byte[] payload = msg.getBytes("UTF-8");
+            synchronized (this) {
+                if (out == null) return;
+                out.writeByte(TYPE_CTRL);
+                out.writeInt(payload.length);
+                out.write(payload);
+                out.flush();
+            }
+        } catch (Exception ignored) { }
+    }
+
+    private void toast(final String msg) {
+        Handler h = new Handler(getMainLooper());
+        h.post(() -> Toast.makeText(DesktopService.this, msg, Toast.LENGTH_SHORT).show());
+    }
+
+    private static int makeEven(int v) { return (v % 2 == 0) ? v : v + 1; }
+
+    private void startForegroundNotif() {
+        NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            NotificationChannel ch = new NotificationChannel(CHANNEL_ID, "CarCast Desktop", NotificationManager.IMPORTANCE_LOW);
+            nm.createNotificationChannel(ch);
+        }
+        Notification.Builder b = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+                ? new Notification.Builder(this, CHANNEL_ID)
+                : new Notification.Builder(this);
+        Notification n = b.setContentTitle("CarCast 桌面投屏中")
+                .setContentText("自绘桌面投射到车机")
+                .setSmallIcon(android.R.drawable.ic_menu_view)
+                .build();
+        // ponytail: dataSync fits network streaming; ceiling = Play review for type, sideload ok.
+        if (Build.VERSION.SDK_INT >= 34) {
+            startForeground(NOTIF_ID, n, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+        } else {
+            startForeground(NOTIF_ID, n);
+        }
+    }
+
+    private void stopVirtualDisplay() {
+        if (virtualDisplay != null) { virtualDisplay.release(); virtualDisplay = null; }
+        if (imageReader != null) { imageReader.close(); imageReader = null; }
+        if (capThread != null) { capThread.quitSafely(); capThread = null; capHandler = null; }
+        vdDisplayId = -1;
+        busy.set(false);
+    }
+
+    private void stopDesktop() {
+        running = false;
+        stopVirtualDisplay();
+        synchronized (this) {
+            if (out != null) { try { out.close(); } catch (IOException ignored) { } out = null; }
+            if (in != null) { try { in.close(); } catch (IOException ignored) { } in = null; }
+            if (socket != null) { try { socket.close(); } catch (IOException ignored) { } socket = null; }
+        }
+    }
+
+    @Override
+    public void onDestroy() {
+        stopDesktop();
+        super.onDestroy();
+    }
+}
