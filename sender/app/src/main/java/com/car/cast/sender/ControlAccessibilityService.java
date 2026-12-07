@@ -97,19 +97,20 @@ public class ControlAccessibilityService extends AccessibilityService {
         dispatchGesture(gd, null, null);
     }
 
-    // ponytail: API 30+ can target a virtual display; ceiling = tap only, no drag state per display.
+    // ponytail: API 30+ can target a virtual display; ceiling = tap on UP only (caller sends DOWN+UP), no drag; upgrade path = per-display stroke state.
     public void injectTouchOnDisplay(String action, float nx, float ny, int displayId) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return;
-        Point size = screenSize();
-        if (size == null) return;
-        float x = clamp(nx, 0f, 1f) * (size.x - 1);
-        float y = clamp(ny, 0f, 1f) * (size.y - 1);
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || !"UP".equals(action)) return;
+        android.view.Display display = getSystemService(android.hardware.display.DisplayManager.class).getDisplay(displayId);
+        if (display == null) return;
+        android.graphics.Point size = new android.graphics.Point();
+        display.getRealSize(size);
+        float x = Math.max(0f, Math.min(1f, nx)) * Math.max(1, size.x - 1);
+        float y = Math.max(0f, Math.min(1f, ny)) * Math.max(1, size.y - 1);
         Path p = new Path();
         p.moveTo(x, y);
-        GestureDescription.StrokeDescription stroke = new GestureDescription.StrokeDescription(p, 0, 1);
-        GestureDescription.Builder builder = new GestureDescription.Builder();
-        builder.addStroke(stroke);
-        builder.setDisplayId(displayId);
-        dispatchGesture(builder.build(), null, null);
+        p.lineTo(x + 1, y + 1); // tap: gesture needs a non-empty path
+        GestureDescription.StrokeDescription stroke = new GestureDescription.StrokeDescription(p, 0, 50);
+        GestureDescription gd = new GestureDescription.Builder().addStroke(stroke).setDisplayId(displayId).build();
+        dispatchGesture(gd, null, null);
     }
 }
