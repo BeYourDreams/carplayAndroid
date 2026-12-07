@@ -18,13 +18,13 @@ public class KeepAliveService extends Service {
     public int onStartCommand(Intent intent, int flags, int startId) {
         NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            NotificationChannel ch = new NotificationChannel(CHANNEL_ID, "CarCast Sender", NotificationManager.IMPORTANCE_LOW);
+            NotificationChannel ch = new NotificationChannel(CHANNEL_ID, "CarPlayAndroid Sender", NotificationManager.IMPORTANCE_LOW);
             nm.createNotificationChannel(ch);
         }
         Notification.Builder b = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
                 ? new Notification.Builder(this, CHANNEL_ID)
                 : new Notification.Builder(this);
-        Notification n = b.setContentTitle("CarCast 发送端运行中")
+        Notification n = b.setContentTitle("CarPlayAndroid 发送端运行中")
                 .setContentText("等待连接车机 / 可后台投屏")
                 .setSmallIcon(android.R.drawable.ic_menu_send)
                 .build();

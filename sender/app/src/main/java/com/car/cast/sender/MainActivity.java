@@ -89,8 +89,9 @@ public class MainActivity extends Activity {
             }
         });
 
-        startBtn.setOnClickListener(v -> { stopService(new Intent(this, DesktopService.class)); requestCapture(); });
-        if (desktopBtn != null) desktopBtn.setOnClickListener(v -> startDesktop());
+        // ponytail: default to desktop casting (no MediaProjection permission dialog); mirror remains available.
+        startBtn.setOnClickListener(v -> startDesktop());
+        if (desktopBtn != null) desktopBtn.setOnClickListener(v -> { stopService(new Intent(this, DesktopService.class)); requestCapture(); });
         stopBtn.setOnClickListener(v -> {
             stopService(new Intent(this, CaptureService.class));
             stopService(new Intent(this, DesktopService.class));
@@ -282,11 +283,11 @@ public class MainActivity extends Activity {
         discoverStatus.setText("已发现 " + deviceItems.size() + " 台车机，点选连接");
         // Auto-fill first discovered device if input is empty.
         if (ipInput.getText().toString().trim().isEmpty()) ipInput.setText(addr);
-        // ponytail: auto-request capture once when a car is found; ceiling = system MediaProjection dialog still required (Android security); upgrade path = MediaProjectionManager.createScreenCaptureIntent() token reuse on same-task OEMs.
+        // ponytail: auto-start desktop casting once when a car is found; ceiling = starts on discovery (may surprise if unwanted); upgrade path = user toggle.
         if (!mirroring && !autoRequested && ipInput.getText().toString().trim().length() > 0) {
             autoRequested = true;
-            status.setText("已发现车机，自动请求投屏…");
-            requestCapture();
+            status.setText("已发现车机，自动连接桌面投屏…");
+            startDesktop();
         }
     }
 

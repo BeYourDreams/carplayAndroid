@@ -179,7 +179,7 @@ public class DesktopService extends Service {
     // ponytail: synthesize DOWN+UP; ceiling = no drag/scroll, fine for launcher-style taps; upgrade path = queue DOWN/MOVE/UP.
     private void injectTouchToVirtualDisplay(float nx, float ny) {
         ControlAccessibilityService svc = ControlAccessibilityService.instance;
-        if (svc == null) { toast("请先开启 CarCast 无障碍服务"); return; }
+        if (svc == null) { toast("请先开启 CarPlayAndroid 无障碍服务"); return; }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || vdDisplayId < 0) {
             toast("当前系统不支持后台触控(需 Android 11+)");
             return;
@@ -280,7 +280,15 @@ public class DesktopService extends Service {
         } catch (Exception ex) {
             stopVirtualDisplay();
             inLauncher = true;
-            toast("后台启动失败，已回到桌面");
+            // ponytail: VD/background launch can be blocked (OEM/Android 14 FGS restriction); ceiling = falls back to foreground launch on phone; upgrade path = MediaProjection capture of a chosen app.
+            try {
+                Intent launch = new Intent(e.intent);
+                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(launch);
+                toast("后台虚拟屏不可用，已在手机前台启动: " + e.label);
+            } catch (Exception ex2) {
+                toast("启动失败: " + e.label);
+            }
             sendLauncherFrame();
         }
     }
@@ -415,7 +423,7 @@ public class DesktopService extends Service {
         p.setColor(Color.parseColor("#4FC3F7"));
         p.setTextSize(26);
         p.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
-        c.drawText("CarCast", 60, 58, p);
+        c.drawText("CarPlayAndroid", 60, 58, p);
         p.setColor(Color.parseColor("#E6EAF0"));
         p.setTextSize(44);
         c.drawText(inAllApps ? "全部应用" : "车载桌面", 60, 108, p);
@@ -543,13 +551,13 @@ public class DesktopService extends Service {
     private void startForegroundNotif() {
         NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            NotificationChannel ch = new NotificationChannel(CHANNEL_ID, "CarCast Desktop", NotificationManager.IMPORTANCE_LOW);
+            NotificationChannel ch = new NotificationChannel(CHANNEL_ID, "CarPlayAndroid Desktop", NotificationManager.IMPORTANCE_LOW);
             nm.createNotificationChannel(ch);
         }
         Notification.Builder b = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
                 ? new Notification.Builder(this, CHANNEL_ID)
                 : new Notification.Builder(this);
-        Notification n = b.setContentTitle("CarCast 桌面投屏中")
+        Notification n = b.setContentTitle("CarPlayAndroid 桌面投屏中")
                 .setContentText("自绘桌面投射到车机")
                 .setSmallIcon(android.R.drawable.ic_menu_view)
                 .build();

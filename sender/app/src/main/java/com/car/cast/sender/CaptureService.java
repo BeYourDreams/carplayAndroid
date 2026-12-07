@@ -237,13 +237,13 @@ public class CaptureService extends Service {
     private void startForegroundNotif() {
         NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            NotificationChannel ch = new NotificationChannel(CHANNEL_ID, "CarCast", NotificationManager.IMPORTANCE_LOW);
+            NotificationChannel ch = new NotificationChannel(CHANNEL_ID, "CarPlayAndroid", NotificationManager.IMPORTANCE_LOW);
             nm.createNotificationChannel(ch);
         }
         Notification.Builder b = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
                 ? new Notification.Builder(this, CHANNEL_ID)
                 : new Notification.Builder(this);
-        Notification n = b.setContentTitle("CarCast 投屏中")
+        Notification n = b.setContentTitle("CarPlayAndroid 投屏中")
                 .setContentText("正在向车机发送屏幕画面")
                 .setSmallIcon(android.R.drawable.ic_menu_send)
                 .build();

@@ -24,7 +24,7 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="CarCast"
+            android:text="CarPlayAndroid"
             android:textColor="#4FC3F7"
             android:textSize="22sp"
             android:textStyle="bold" />
@@ -71,7 +71,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
-                android:text="手机打开 CarCast，自动发现本机后点连接
+                android:text="手机打开 CarPlayAndroid，自动发现本机后点连接
 支持 WiFi / USB 网络共享(有线)"
                 android:textColor="#9AA7B4"
                 android:textSize="16sp" />

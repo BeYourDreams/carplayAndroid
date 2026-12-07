@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">CarCast Receiver</string>
+    <string name="app_name">CarPlayAndroid Receiver</string>
     <string name="waiting">等待连接…
 Waiting for connection</string>
 </resources>
