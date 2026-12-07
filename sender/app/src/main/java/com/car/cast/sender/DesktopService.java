@@ -285,7 +285,7 @@ public class DesktopService extends Service {
                 Intent launch = new Intent(e.intent);
                 launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 startActivity(launch);
-                toast("后台虚拟屏不可用，已在手机前台启动: " + e.label);
+                toast("后台虚拟屏不可用，已在手机前台启动: " + e.label + "（请在发送端“权限检查”中允许后台弹出界面）");
             } catch (Exception ex2) {
                 toast("启动失败: " + e.label);
             }
@@ -543,7 +543,7 @@ public class DesktopService extends Service {
 
     private void toast(final String msg) {
         Handler h = new Handler(getMainLooper());
-        h.post(() -> Toast.makeText(DesktopService.this, msg, Toast.LENGTH_SHORT).show());
+        h.post(() -> Toast.makeText(DesktopService.this, msg, Toast.LENGTH_LONG).show());
     }
 
     private static int makeEven(int v) { return (v % 2 == 0) ? v : v + 1; }

@@ -2,6 +2,8 @@ package com.car.cast.sender;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.NotificationManager;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -10,7 +12,9 @@ import android.media.projection.MediaProjectionManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.PowerManager;
 import android.provider.Settings;
+import android.text.TextUtils;
 import android.view.View;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
@@ -35,8 +39,6 @@ public class MainActivity extends Activity {
     private static final String KEY_LAST_ADDR = "last_addr";
 
     private EditText ipInput;
-    private EditText qualityInput;
-    private EditText maxSizeInput;
     private TextView status;
     private TextView discoverStatus;
     private TextView connBadge;
@@ -48,8 +50,10 @@ public class MainActivity extends Activity {
     private boolean mirroring;
     private boolean autoRequested;
 
+    private int selectedQuality = 55;
+    private int selectedMaxSize = 720;
     private int pendingQuality = 55;
-    private int pendingMaxSize = 960;
+    private int pendingMaxSize = 720;
     private String pendingHost = "";
     private int pendingPort = 5000;
 
@@ -59,8 +63,6 @@ public class MainActivity extends Activity {
         setContentView(R.layout.activity_main);
 
         ipInput = (EditText) findViewById(R.id.ip_input);
-        qualityInput = (EditText) findViewById(R.id.quality_input);
-        maxSizeInput = (EditText) findViewById(R.id.maxsize_input);
         status = (TextView) findViewById(R.id.status);
         discoverStatus = (TextView) findViewById(R.id.discover_status);
         connBadge = (TextView) findViewById(R.id.conn_badge);
@@ -100,12 +102,18 @@ public class MainActivity extends Activity {
 
         Button updateBtn = (Button) findViewById(R.id.update_btn);
         updateBtn.setOnClickListener(v -> { Toast.makeText(this, "正在检查更新…", Toast.LENGTH_SHORT).show(); Updater.check(this, "sender", false); });
+        Button permBtn = (Button) findViewById(R.id.perm_btn);
+        permBtn.setOnClickListener(v -> checkPermissions(true));
+        bindPresetButtons();
 
         bindAppLaunchers();
         startKeepAlive();
-        // ponytail: Android 13+ needs runtime POST_NOTIFICATIONS; one-shot request, no callback needed.
-        if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 200);
+        // ponytail: Android 13+ needs runtime POST_NOTIFICATIONS; prompt only when missing.
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 200);
+        }
         Updater.check(this, "sender");
+        checkPermissions(false);
     }
 
     private void startKeepAlive() {
@@ -307,21 +315,12 @@ public class MainActivity extends Activity {
             host = addr.substring(0, colon);
             try { port = Integer.parseInt(addr.substring(colon + 1).trim()); } catch (NumberFormatException ignored) { }
         }
-        if (host.isEmpty()) {
-            status.setText("请先选择或输入车机地址");
-            return;
-        }
-        int quality = 55;
-        try { quality = Math.max(10, Math.min(100, Integer.parseInt(qualityInput.getText().toString().trim()))); }
-        catch (NumberFormatException ignored) { }
-        int maxSize = 1280;
-        try { maxSize = Math.max(480, Math.min(1920, Integer.parseInt(maxSizeInput.getText().toString().trim()))); }
-        catch (NumberFormatException ignored) { }
+        if (host.isEmpty()) { status.setText("请先选择或输入车机地址"); return; }
 
         pendingHost = host;
         pendingPort = port;
-        pendingQuality = quality;
-        pendingMaxSize = maxSize;
+        pendingQuality = clampQuality(selectedQuality);
+        pendingMaxSize = clampMaxSize(selectedMaxSize);
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(KEY_LAST_ADDR, addr).apply();
 
         MediaProjectionManager mpm = (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
@@ -339,12 +338,8 @@ public class MainActivity extends Activity {
             try { port = Integer.parseInt(addr.substring(colon + 1).trim()); } catch (NumberFormatException ignored) { }
         }
         if (host.isEmpty()) { status.setText("请先选择或输入车机地址"); return; }
-        int quality = 60;
-        try { quality = Math.max(10, Math.min(100, Integer.parseInt(qualityInput.getText().toString().trim()))); }
-        catch (NumberFormatException ignored) { }
-        int maxSize = 1280;
-        try { maxSize = Math.max(480, Math.min(1920, Integer.parseInt(maxSizeInput.getText().toString().trim()))); }
-        catch (NumberFormatException ignored) { }
+        int quality = clampQuality(selectedQuality);
+        int maxSize = clampMaxSize(selectedMaxSize);
 
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(KEY_LAST_ADDR, addr).apply();
         stopService(new Intent(this, CaptureService.class));
@@ -359,6 +354,104 @@ public class MainActivity extends Activity {
         else startService(svc);
         setMirroring(true, "桌面投屏中 -> " + host + ":" + port + "（后台启动应用，不占手机）");
         Toast.makeText(this, "桌面投屏已启动：车机显示自绘桌面，点应用后台运行", Toast.LENGTH_LONG).show();
+    }
+
+    private static int clampQuality(int q) { return Math.max(10, Math.min(100, q)); }
+    private static int clampMaxSize(int s) { return Math.max(480, Math.min(1080, s)); }
+
+    private void bindPresetButtons() {
+        bindChoice(new int[]{R.id.res_480, R.id.res_720, R.id.res_1080}, new int[]{480, 720, 1080}, selectedMaxSize, v -> selectedMaxSize = v);
+        bindChoice(new int[]{R.id.q_low, R.id.q_mid, R.id.q_high}, new int[]{40, 55, 75}, selectedQuality, v -> selectedQuality = v);
+    }
+
+    private interface IntConsumer { void accept(int v); }
+    private void bindChoice(int[] ids, int[] values, int selected, IntConsumer onPick) {
+        for (int i = 0; i < ids.length; i++) {
+            final int idx = i;
+            Button b = (Button) findViewById(ids[i]);
+            applyChoiceStyle(b, values[i] == selected);
+            b.setOnClickListener(v -> {
+                onPick.accept(values[idx]);
+                for (int j = 0; j < ids.length; j++) applyChoiceStyle((Button) findViewById(ids[j]), j == idx);
+            });
+        }
+    }
+    private void applyChoiceStyle(Button b, boolean on) {
+        b.setBackgroundColor(on ? 0xFF1976D2 : 0xFF2A3342);
+        b.setTextColor(on ? 0xFFFFFFFF : 0xFF9AA7B4);
+    }
+
+    private void checkPermissions(boolean manual) {
+        boolean notifOk = true;
+        if (Build.VERSION.SDK_INT >= 24) {
+            NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            notifOk = nm == null || nm.areNotificationsEnabled();
+        }
+        if (Build.VERSION.SDK_INT >= 33) {
+            notifOk = notifOk && checkSelfPermission("android.permission.POST_NOTIFICATIONS") == android.content.pm.PackageManager.PERMISSION_GRANTED;
+        }
+        boolean accOk = isAccessibilityEnabled();
+        boolean battOk = isIgnoringBattery();
+
+        // ponytail: auto-check skips notification (runtime request already fired) and only nags on actionable gaps.
+        boolean needPrompt = manual || !accOk || !battOk;
+        if (!needPrompt) return;
+
+        StringBuilder sb = new StringBuilder();
+        sb.append(notifOk ? "✅ " : "❌ ").append("通知权限").append(notifOk ? "：已开启" : "：未开启（前台服务通知可能被隐藏）").append("
+");
+        sb.append(accOk ? "✅ " : "❌ ").append("无障碍控制").append(accOk ? "：已开启" : "：未开启（车机触控回传不可用）").append("
+");
+        sb.append(battOk ? "✅ " : "⚠️ ").append("电池优化白名单").append(battOk ? "：已忽略" : "：未忽略（后台可能被杀）").append("
+");
+        sb.append("⚠️ 后台弹出界面：需在应用权限中手动允许（桌面投屏后台启动应用需要，MIUI/ColorOS/vivo 等机型）");
+        if (!manual) sb.append("
+
+检测到权限未授权，建议先处理，否则桌面投屏可能回退到手机前台。");
+
+        new AlertDialog.Builder(this)
+                .setTitle("权限检查")
+                .setMessage(sb.toString())
+                .setPositiveButton("应用设置", (d, w) -> openAppSettings())
+                .setNeutralButton("无障碍设置", (d, w) -> openAccessibilitySettings())
+                .setNegativeButton(manual ? "关闭" : "稍后", null)
+                .show();
+    }
+
+    private boolean isAccessibilityEnabled() {
+        try {
+            int enabled = Settings.Secure.getInt(getContentResolver(), Settings.Secure.ACCESSIBILITY_ENABLED, 0);
+            if (enabled != 1) return false;
+            String services = Settings.Secure.getString(getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+            if (TextUtils.isEmpty(services)) return false;
+            String me = new ComponentName(this, ControlAccessibilityService.class).flattenToString().toLowerCase();
+            for (String s : services.split(":")) if (s.toLowerCase().equals(me)) return true;
+            // also accept short form
+            String shortName = getPackageName().toLowerCase() + "/.ControlAccessibilityService".toLowerCase();
+            for (String s : services.split(":")) if (s.toLowerCase().equals(shortName)) return true;
+            return services.toLowerCase().contains("controlaccessibilityservice");
+        } catch (Exception e) { return false; }
+    }
+
+    private boolean isIgnoringBattery() {
+        if (Build.VERSION.SDK_INT < 23) return true;
+        try {
+            PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+            return pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
+        } catch (Exception e) { return true; }
+    }
+
+    private void openAppSettings() {
+        try {
+            Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+            i.setData(Uri.parse("package:" + getPackageName()));
+            startActivity(i);
+        } catch (Exception e) { Toast.makeText(this, "无法打开应用设置", Toast.LENGTH_SHORT).show(); }
+    }
+
+    private void openAccessibilitySettings() {
+        try { startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); }
+        catch (Exception e) { Toast.makeText(this, "无法打开无障碍设置", Toast.LENGTH_SHORT).show(); }
     }
 
     @Override
