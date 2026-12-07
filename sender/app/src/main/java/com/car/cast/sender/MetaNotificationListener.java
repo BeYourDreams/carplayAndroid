@@ -82,7 +82,7 @@ public class MetaNotificationListener extends NotificationListenerService {
                     || pkg.contains("tencent.map") || pkg.contains("google.android.apps.maps") || pkg.contains("autonavi");
             // also accept category navigation
             if (!navPkg && Build.VERSION.SDK_INT >= 21) {
-                navPkg = "navigation".equals(n.getCategory());
+                navPkg = Notification.CATEGORY_NAVIGATION.equals(n.category);
             }
             if (!navPkg) return;
             android.os.Bundle ex = n.extras;
