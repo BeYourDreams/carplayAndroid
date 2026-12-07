@@ -1,6 +1,37 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">CarPlayAndroid Receiver</string>
-    <string name="waiting">等待连接…
-Waiting for connection</string>
+    <string name="waiting">等待连接…</string>
+    <string name="home_title">首页</string>
+    <string name="now_playing">正在播放</string>
+    <string name="nav_title">全屏导航</string>
+    <string name="dock_nav">导航</string>
+    <string name="dock_music">播放</string>
+    <string name="dock_phone">电话</string>
+    <string name="dock_settings">设置</string>
+    <string name="dock_home">首页</string>
+    <string name="no_nav">暂无导航</string>
+    <string name="go_nav">点击开始导航</string>
+    <string name="no_music">暂无播放内容</string>
+    <string name="not_connected">未连接</string>
+    <string name="connected">已连接</string>
+    <string name="retry">重试</string>
+    <string name="cancel">取消</string>
+    <string name="exit_nav_title">退出导航？</string>
+    <string name="exit_nav_msg">将返回首页。</string>
+    <string name="confirm">确认</string>
+    <string name="edit_mode">编辑模式：点两张卡片交换位置</string>
+    <string name="done">完成</string>
+    <string name="map_card">地图</string>
+    <string name="music_card">音乐</string>
+    <string name="tbt_card">导航指引</string>
+    <string name="quick_card">快捷</string>
+    <string name="phone_card">电话</string>
+    <string name="settings_card">设置</string>
+    <string name="please_connect">请先连接手机</string>
+    <string name="reconnect">重连</string>
+    <string name="source_phone">音源: 手机</string>
+    <string name="unknown_artist">未知歌手</string>
+    <string name="unknown_title">请选择音乐</string>
+    <string name="mode_fit">适配:FIT</string>
 </resources>

@@ -58,6 +58,7 @@ public class DesktopService extends Service {
     private static final int NOTIF_ID = 3;
     private static final byte TYPE_VIDEO = 0x01;
     private static final byte TYPE_CTRL = 0x02;
+    private static final byte TYPE_META = 0x03;
 
     private static final int W = 1280;
     private static final int H = 720;
@@ -136,6 +137,7 @@ public class DesktopService extends Service {
 
     private void controlLoop() {
         try {
+            MetaSender.set(this::sendMeta);
             while (running) {
                 byte type = in.readByte();
                 int len = in.readInt();
@@ -146,6 +148,7 @@ public class DesktopService extends Service {
                 handleCtrl(new String(payload, "UTF-8"));
             }
         } catch (Exception ignored) { }
+        finally { MetaSender.clear(this::sendMeta); }
     }
 
     private void handleCtrl(String cmd) {
@@ -158,9 +161,16 @@ public class DesktopService extends Service {
                 float nx = Integer.parseInt(p[2]) / 10000f;
                 float ny = Integer.parseInt(p[3]) / 10000f;
                 onTouch(action, nx, ny);
+            } else if (cmd.startsWith("KEY|MEDIA_")) {
+                String[] p = cmd.split("\\|");
+                if (p.length == 3) handleMediaKey(p[1], p[2]);
             } else if (cmd.startsWith("KEY|")) {
                 String[] p = cmd.split("\\|");
                 if (p.length == 3) onKey(p[1], p[2]);
+            } else if (cmd.startsWith("SEEK|")) {
+                // ignored
+            } else if (cmd.startsWith("NAV|")) {
+                // ignored
             } else if ("PING".equals(cmd)) {
                 sendCtrl("PONG");
             }
@@ -186,6 +196,22 @@ public class DesktopService extends Service {
         }
         svc.injectTouchOnDisplay("DOWN", nx, ny, vdDisplayId);
         svc.injectTouchOnDisplay("UP", nx, ny, vdDisplayId);
+    }
+
+    private void handleMediaKey(String key, String action) {
+        if (!"DOWN".equals(action)) return;
+        int kc;
+        if ("MEDIA_PLAY_PAUSE".equals(key)) kc = android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE;
+        else if ("MEDIA_NEXT".equals(key)) kc = android.view.KeyEvent.KEYCODE_MEDIA_NEXT;
+        else if ("MEDIA_PREV".equals(key) || "MEDIA_PREVIOUS".equals(key)) kc = android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS;
+        else return;
+        try {
+            android.media.AudioManager am = (android.media.AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            if (am == null) return;
+            long now = android.os.SystemClock.uptimeMillis();
+            am.dispatchMediaKeyEvent(new android.view.KeyEvent(now, now, android.view.KeyEvent.ACTION_DOWN, kc, 0));
+            am.dispatchMediaKeyEvent(new android.view.KeyEvent(now, now, android.view.KeyEvent.ACTION_UP, kc, 0));
+        } catch (Exception ignored) { }
     }
 
     private void onKey(String key, String action) {
@@ -526,6 +552,19 @@ public class DesktopService extends Service {
             out.write(data, 0, len);
             out.flush();
         }
+    }
+
+    private void sendMeta(String json) {
+        try {
+            byte[] payload = json.getBytes("UTF-8");
+            synchronized (this) {
+                if (out == null) return;
+                out.writeByte(TYPE_META);
+                out.writeInt(payload.length);
+                out.write(payload);
+                out.flush();
+            }
+        } catch (Exception ignored) { }
     }
 
     private void sendCtrl(String msg) {

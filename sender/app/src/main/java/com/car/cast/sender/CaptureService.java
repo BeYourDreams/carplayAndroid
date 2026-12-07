@@ -43,6 +43,7 @@ public class CaptureService extends Service {
     private static final int NOTIF_ID = 1;
     private static final byte TYPE_VIDEO = 0x01;
     private static final byte TYPE_CTRL = 0x02;
+    private static final byte TYPE_META = 0x03;
 
     private final AtomicBoolean busy = new AtomicBoolean(false);
     private volatile boolean running;
@@ -127,8 +128,22 @@ public class CaptureService extends Service {
         }
     }
 
+    private void sendMeta(String json) {
+        try {
+            byte[] payload = json.getBytes("UTF-8");
+            synchronized (this) {
+                if (out == null) return;
+                out.writeByte(TYPE_META);
+                out.writeInt(payload.length);
+                out.write(payload);
+                out.flush();
+            }
+        } catch (Exception ignored) { }
+    }
+
     private void controlLoop() {
         try {
+            MetaSender.set(this::sendMeta);
             while (running) {
                 byte type = in.readByte();
                 int len = in.readInt();
@@ -139,6 +154,8 @@ public class CaptureService extends Service {
             }
         } catch (Exception ignored) {
             // socket closed or disconnected
+        } finally {
+            MetaSender.clear(this::sendMeta);
         }
     }
 
@@ -155,12 +172,19 @@ public class CaptureService extends Service {
                     ControlAccessibilityService svc = ControlAccessibilityService.instance;
                     if (svc != null) svc.injectTouch(action, nx, ny);
                 }
+            } else if (cmd.startsWith("KEY|MEDIA_")) {
+                String[] p = cmd.split("\\|");
+                if (p.length == 3) handleMediaKey(p[1], p[2]);
             } else if (cmd.startsWith("KEY|")) {
                 String[] p = cmd.split("\\|");
                 if (p.length == 3) {
                     ControlAccessibilityService svc = ControlAccessibilityService.instance;
                     if (svc != null) svc.injectKey(p[1], p[2]);
                 }
+            } else if (cmd.startsWith("SEEK|")) {
+                // ponytail: seek not wired to MediaSession seek (needs session token); ignored safely.
+            } else if (cmd.startsWith("NAV|")) {
+                // no-op: nav control is on phone side
             } else if (cmd.startsWith("QUALITY|")) {
                 quality = Math.max(10, Math.min(100, Integer.parseInt(cmd.substring(8).trim())));
             } else if ("PAUSE".equals(cmd)) {
@@ -170,6 +194,22 @@ public class CaptureService extends Service {
             } else if ("PING".equals(cmd)) {
                 sendCtrl("PONG");
             }
+        } catch (Exception ignored) { }
+    }
+
+    private void handleMediaKey(String key, String action) {
+        if (!"DOWN".equals(action)) return;
+        int kc;
+        if ("MEDIA_PLAY_PAUSE".equals(key)) kc = android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE;
+        else if ("MEDIA_NEXT".equals(key)) kc = android.view.KeyEvent.KEYCODE_MEDIA_NEXT;
+        else if ("MEDIA_PREV".equals(key) || "MEDIA_PREVIOUS".equals(key)) kc = android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS;
+        else return;
+        try {
+            android.media.AudioManager am = (android.media.AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            if (am == null) return;
+            long now = android.os.SystemClock.uptimeMillis();
+            am.dispatchMediaKeyEvent(new android.view.KeyEvent(now, now, android.view.KeyEvent.ACTION_DOWN, kc, 0));
+            am.dispatchMediaKeyEvent(new android.view.KeyEvent(now, now, android.view.KeyEvent.ACTION_UP, kc, 0));
         } catch (Exception ignored) { }
     }
 

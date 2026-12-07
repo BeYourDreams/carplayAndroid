@@ -1,131 +1,449 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#111318">
+    android:background="@color/bg_canvas">
 
-    <ImageView
-        android:id="@+id/frame"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:scaleType="fitCenter"
-        android:contentDescription="@string/app_name" />
-
-    <!-- Car-style idle/connecting panel -->
     <LinearLayout
-        android:id="@+id/status_panel"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="#111318"
-        android:gravity="center"
-        android:orientation="vertical"
-        android:padding="24dp">
+        android:orientation="vertical">
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="CarPlayAndroid"
-            android:textColor="#4FC3F7"
-            android:textSize="22sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:text="车机互联"
-            android:textColor="#E6EAF0"
-            android:textSize="40sp"
-            android:textStyle="bold" />
-
+        <!-- Status bar -->
         <LinearLayout
+            android:id="@+id/status_bar"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginLeft="60dp"
-            android:layout_marginRight="60dp"
-            android:layout_marginTop="28dp"
-            android:background="#1C2230"
-            android:orientation="vertical"
-            android:padding="24dp">
+            android:layout_height="40dp"
+            android:background="@color/bg_canvas"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingLeft="16dp"
+            android:paddingRight="16dp">
 
             <TextView
-                android:id="@+id/status"
+                android:id="@+id/sb_time"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="等待手机连接"
-                android:textColor="#E6EAF0"
-                android:textSize="24sp"
-                android:textStyle="bold" />
+                android:text="00:00"
+                android:textColor="@color/text_secondary"
+                android:textSize="24sp" />
 
             <TextView
-                android:id="@+id/ip"
-                android:layout_width="wrap_content"
+                android:id="@+id/sb_conn"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:textColor="#4FC3F7"
-                android:textSize="30sp"
-                android:textStyle="bold" />
+                android:layout_marginLeft="16dp"
+                android:layout_weight="1"
+                android:text="@string/not_connected"
+                android:textColor="@color/status_error"
+                android:textSize="24sp" />
 
             <TextView
-                android:id="@+id/hint"
+                android:id="@+id/sb_right"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:text="手机打开 CarPlayAndroid，自动发现本机后点连接
-支持 WiFi / USB 网络共享(有线)"
-                android:textColor="#9AA7B4"
-                android:textSize="16sp" />
+                android:text="CarPlayAndroid"
+                android:textColor="@color/text_secondary"
+                android:textSize="22sp" />
         </LinearLayout>
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="28dp"
-            android:text="触控回传 · 自动发现 · 有线/无线"
-            android:textColor="#6B7785"
-            android:textSize="14sp" />
+        <!-- Body: dock + content -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:orientation="horizontal">
+
+            <!-- Dock -->
+            <LinearLayout
+                android:id="@+id/dock"
+                android:layout_width="88dp"
+                android:layout_height="match_parent"
+                android:background="@color/bg_surface_raised"
+                android:gravity="center_horizontal"
+                android:orientation="vertical"
+                android:paddingTop="12dp"
+                android:paddingBottom="12dp">
+
+                <LinearLayout
+                    android:id="@+id/dock_home"
+                    android:layout_width="76dp"
+                    android:layout_height="76dp"
+                    android:background="@drawable/bg_dock_item"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:orientation="vertical">
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="⌂" android:textColor="@color/text_primary" android:textSize="28sp" />
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/dock_home" android:textColor="@color/text_secondary" android:textSize="16sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/dock_nav"
+                    android:layout_width="76dp"
+                    android:layout_height="76dp"
+                    android:layout_marginTop="24dp"
+                    android:background="@drawable/bg_dock_item"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:orientation="vertical">
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="N" android:textColor="@color/text_primary" android:textSize="24sp" />
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/dock_nav" android:textColor="@color/text_secondary" android:textSize="16sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/dock_music"
+                    android:layout_width="76dp"
+                    android:layout_height="76dp"
+                    android:layout_marginTop="24dp"
+                    android:background="@drawable/bg_dock_item"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:orientation="vertical">
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="♪" android:textColor="@color/text_primary" android:textSize="28sp" />
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/dock_music" android:textColor="@color/text_secondary" android:textSize="16sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/dock_phone"
+                    android:layout_width="76dp"
+                    android:layout_height="76dp"
+                    android:layout_marginTop="24dp"
+                    android:background="@drawable/bg_dock_item"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:orientation="vertical">
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="☎" android:textColor="@color/text_primary" android:textSize="24sp" />
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/dock_phone" android:textColor="@color/text_secondary" android:textSize="16sp" />
+                </LinearLayout>
+
+                <View android:layout_width="0dp" android:layout_height="0dp" android:layout_weight="1" />
+
+                <LinearLayout
+                    android:id="@+id/dock_settings"
+                    android:layout_width="76dp"
+                    android:layout_height="76dp"
+                    android:background="@drawable/bg_dock_item"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:orientation="vertical">
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="⚙" android:textColor="@color/text_primary" android:textSize="24sp" />
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/dock_settings" android:textColor="@color/text_secondary" android:textSize="16sp" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <View
+                android:layout_width="1dp"
+                android:layout_height="match_parent"
+                android:background="@color/border_subtle" />
+
+            <!-- Content -->
+            <FrameLayout
+                android:id="@+id/content"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1">
+
+                <!-- HOME PAGE -->
+                <LinearLayout
+                    android:id="@+id/page_home"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:orientation="vertical"
+                    android:padding="24dp"
+                    android:visibility="visible">
+
+                    <LinearLayout
+                        android:id="@+id/home_grid"
+                        android:layout_width="match_parent"
+                        android:layout_height="0dp"
+                        android:layout_weight="1"
+                        android:orientation="horizontal">
+
+                        <!-- Map card (2x2) -->
+                        <FrameLayout
+                            android:id="@+id/card_map"
+                            android:layout_width="0dp"
+                            android:layout_height="match_parent"
+                            android:layout_weight="2"
+                            android:layout_marginRight="16dp"
+                            android:background="@drawable/bg_card_focus"
+                            android:clickable="true"
+                            android:focusable="true">
+
+                            <ImageView
+                                android:id="@+id/frame_mini"
+                                android:layout_width="match_parent"
+                                android:layout_height="match_parent"
+                                android:scaleType="centerCrop"
+                                android:contentDescription="@string/map_card" />
+
+                            <LinearLayout
+                                android:id="@+id/map_placeholder"
+                                android:layout_width="match_parent"
+                                android:layout_height="match_parent"
+                                android:gravity="center"
+                                android:orientation="vertical"
+                                android:padding="20dp">
+                                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="◎" android:textSize="40sp" />
+                                <TextView android:id="@+id/map_placeholder_text" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="@string/go_nav" android:textColor="@color/text_secondary" android:textSize="28sp" />
+                            </LinearLayout>
+
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="76dp"
+                                android:layout_gravity="top"
+                                android:background="#AA1A1B1E"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal"
+                                android:paddingLeft="20dp"
+                                android:paddingRight="8dp">
+                                <TextView android:id="@+id/map_summary_text" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/no_nav" android:textColor="@color/text_primary" android:textSize="28sp" />
+                                <TextView android:id="@+id/map_resize_btn" android:layout_width="76dp" android:layout_height="76dp" android:background="@drawable/bg_btn_focus" android:clickable="true" android:focusable="true" android:gravity="center" android:text="⇲" android:textColor="@color/text_primary" android:textSize="28sp" />
+                            </LinearLayout>
+                        </FrameLayout>
+
+                        <!-- Col 2 -->
+                        <LinearLayout
+                            android:id="@+id/home_col2"
+                            android:layout_width="0dp"
+                            android:layout_height="match_parent"
+                            android:layout_weight="1"
+                            android:layout_marginRight="16dp"
+                            android:orientation="vertical">
+
+                            <LinearLayout
+                                android:id="@+id/card_music"
+                                android:layout_width="match_parent"
+                                android:layout_height="0dp"
+                                android:layout_weight="1"
+                                android:layout_marginBottom="16dp"
+                                android:background="@drawable/bg_card_focus"
+                                android:clickable="true"
+                                android:focusable="true"
+                                android:orientation="vertical"
+                                android:padding="20dp">
+                                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="♪ 音乐" android:textColor="@color/text_secondary" android:textSize="24sp" />
+                                <TextView android:id="@+id/home_music_title" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="16dp" android:ellipsize="end" android:maxLines="2" android:text="@string/no_music" android:textColor="@color/text_primary" android:textSize="32sp" />
+                                <TextView android:id="@+id/home_music_artist" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:ellipsize="end" android:maxLines="1" android:text="" android:textColor="@color/text_secondary" android:textSize="24sp" />
+                                <View android:layout_width="0dp" android:layout_height="0dp" android:layout_weight="1" />
+                                <TextView android:id="@+id/home_music_play" android:layout_width="76dp" android:layout_height="76dp" android:layout_gravity="right" android:background="@drawable/bg_btn_focus" android:clickable="true" android:focusable="false" android:gravity="center" android:text="▶" android:textColor="@color/text_primary" android:textSize="28sp" />
+                            </LinearLayout>
+
+                            <LinearLayout
+                                android:id="@+id/card_quick"
+                                android:layout_width="match_parent"
+                                android:layout_height="0dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/bg_card_focus"
+                                android:clickable="true"
+                                android:focusable="true"
+                                android:orientation="vertical"
+                                android:padding="20dp">
+                                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="☀ 快捷" android:textColor="@color/text_secondary" android:textSize="24sp" />
+                                <TextView android:id="@+id/home_quick_title" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="16dp" android:text="桌面投屏" android:textColor="@color/text_primary" android:textSize="32sp" />
+                                <TextView android:id="@+id/home_quick_sub" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="手机端桌面 / 镜像" android:textColor="@color/text_secondary" android:textSize="24sp" />
+                            </LinearLayout>
+                        </LinearLayout>
+
+                        <!-- Col 3 -->
+                        <LinearLayout
+                            android:id="@+id/home_col3"
+                            android:layout_width="0dp"
+                            android:layout_height="match_parent"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <LinearLayout
+                                android:id="@+id/card_tbt"
+                                android:layout_width="match_parent"
+                                android:layout_height="0dp"
+                                android:layout_weight="1"
+                                android:layout_marginBottom="16dp"
+                                android:background="@drawable/bg_card_focus"
+                                android:clickable="true"
+                                android:focusable="true"
+                                android:orientation="vertical"
+                                android:padding="20dp">
+                                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="↱ 导航指引" android:textColor="@color/text_secondary" android:textSize="24sp" />
+                                <TextView android:id="@+id/home_tbt_main" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="16dp" android:ellipsize="end" android:maxLines="2" android:text="@string/no_nav" android:textColor="@color/text_primary" android:textSize="32sp" />
+                                <TextView android:id="@+id/home_tbt_sub" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="" android:textColor="@color/text_secondary" android:textSize="24sp" />
+                            </LinearLayout>
+
+                            <LinearLayout
+                                android:id="@+id/card_phone"
+                                android:layout_width="match_parent"
+                                android:layout_height="0dp"
+                                android:layout_weight="1"
+                                android:layout_marginBottom="16dp"
+                                android:background="@drawable/bg_card_focus"
+                                android:clickable="true"
+                                android:focusable="true"
+                                android:orientation="vertical"
+                                android:padding="20dp"
+                                android:visibility="gone">
+                                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="☎ 电话" android:textColor="@color/text_secondary" android:textSize="24sp" />
+                                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="16dp" android:text="最近联系人" android:textColor="@color/text_primary" android:textSize="32sp" />
+                                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="等待手机端数据" android:textColor="@color/text_secondary" android:textSize="24sp" />
+                            </LinearLayout>
+
+                            <LinearLayout
+                                android:id="@+id/card_settings"
+                                android:layout_width="match_parent"
+                                android:layout_height="0dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/bg_card_focus"
+                                android:clickable="true"
+                                android:focusable="true"
+                                android:orientation="vertical"
+                                android:padding="20dp">
+                                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="⚙ 设置" android:textColor="@color/text_secondary" android:textSize="24sp" />
+                                <TextView android:id="@+id/home_settings_title" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="16dp" android:text="连接与显示" android:textColor="@color/text_primary" android:textSize="32sp" />
+                                <TextView android:id="@+id/home_settings_sub" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="深色模式 / 适配" android:textColor="@color/text_secondary" android:textSize="24sp" />
+                            </LinearLayout>
+                        </LinearLayout>
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- NOW PLAYING PAGE -->
+                <LinearLayout
+                    android:id="@+id/page_now_playing"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:orientation="vertical"
+                    android:padding="32dp"
+                    android:visibility="gone">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="0dp"
+                        android:layout_weight="1"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <FrameLayout
+                            android:layout_width="240dp"
+                            android:layout_height="240dp"
+                            android:background="@drawable/bg_panel">
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="match_parent"
+                                android:gravity="center"
+                                android:text="♪"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="72sp" />
+                        </FrameLayout>
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginLeft="32dp"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+                            <TextView android:id="@+id/np_title" android:layout_width="match_parent" android:layout_height="wrap_content" android:ellipsize="end" android:maxLines="2" android:text="@string/unknown_title" android:textColor="@color/text_primary" android:textSize="36sp" />
+                            <TextView android:id="@+id/np_artist" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:ellipsize="end" android:maxLines="1" android:text="@string/unknown_artist" android:textColor="@color/text_secondary" android:textSize="28sp" />
+                            <TextView android:id="@+id/np_source" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="@string/source_phone" android:textColor="@color/text_secondary" android:textSize="24sp" />
+                        </LinearLayout>
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="16dp"
+                        android:orientation="vertical">
+                        <SeekBar android:id="@+id/np_seek" android:layout_width="match_parent" android:layout_height="wrap_content" android:focusable="true" android:max="1000" android:minHeight="40dp" android:paddingTop="8dp" android:paddingBottom="8dp" />
+                        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+                            <TextView android:id="@+id/np_pos" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="00:00" android:textColor="@color/text_secondary" android:textSize="24sp" />
+                            <View android:layout_width="0dp" android:layout_height="0dp" android:layout_weight="1" />
+                            <TextView android:id="@+id/np_dur" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="00:00" android:textColor="@color/text_secondary" android:textSize="24sp" />
+                        </LinearLayout>
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="16dp"
+                        android:gravity="center"
+                        android:orientation="horizontal">
+                        <TextView android:id="@+id/np_prev" android:layout_width="76dp" android:layout_height="76dp" android:background="@drawable/bg_btn_focus" android:clickable="true" android:focusable="true" android:gravity="center" android:text="⏮" android:textColor="@color/text_primary" android:textSize="30sp" />
+                        <TextView android:id="@+id/np_play" android:layout_width="96dp" android:layout_height="96dp" android:layout_marginLeft="48dp" android:layout_marginRight="48dp" android:background="@drawable/bg_btn_focus" android:clickable="true" android:focusable="true" android:gravity="center" android:text="▶" android:textColor="@color/text_primary" android:textSize="36sp" />
+                        <TextView android:id="@+id/np_next" android:layout_width="76dp" android:layout_height="76dp" android:background="@drawable/bg_btn_focus" android:clickable="true" android:focusable="true" android:gravity="center" android:text="⏭" android:textColor="@color/text_primary" android:textSize="30sp" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- FULL NAV PAGE -->
+                <FrameLayout
+                    android:id="@+id/page_nav"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:visibility="gone">
+
+                    <ImageView android:id="@+id/frame_full" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitCenter" android:background="#0E0F11" android:contentDescription="@string/nav_title" />
+
+                    <LinearLayout android:id="@+id/nav_placeholder" android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:orientation="vertical">
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="◎" android:textColor="@color/text_secondary" android:textSize="56sp" />
+                        <TextView android:id="@+id/nav_placeholder_text" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="@string/no_nav" android:textColor="@color/text_secondary" android:textSize="28sp" />
+                    </LinearLayout>
+
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="76dp" android:layout_gravity="top" android:background="#AA1A1B1E" android:gravity="center_vertical" android:orientation="horizontal" android:paddingLeft="16dp" android:paddingRight="16dp">
+                        <TextView android:id="@+id/nav_back" android:layout_width="76dp" android:layout_height="76dp" android:background="@drawable/bg_btn_focus" android:clickable="true" android:focusable="true" android:gravity="center" android:text="←" android:textColor="@color/text_primary" android:textSize="30sp" />
+                        <TextView android:id="@+id/nav_title_text" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginLeft="16dp" android:layout_weight="1" android:text="@string/nav_title" android:textColor="@color/text_primary" android:textSize="32sp" />
+                        <TextView android:id="@+id/nav_mode_btn" android:layout_width="wrap_content" android:layout_height="76dp" android:minWidth="76dp" android:paddingLeft="16dp" android:paddingRight="16dp" android:background="@drawable/bg_btn_focus" android:clickable="true" android:focusable="true" android:gravity="center" android:text="@string/mode_fit" android:textColor="@color/text_primary" android:textSize="24sp" />
+                    </LinearLayout>
+
+                    <LinearLayout android:id="@+id/nav_tbt_card" android:layout_width="760dp" android:layout_height="wrap_content" android:layout_gravity="top|left" android:layout_marginLeft="24dp" android:layout_marginTop="96dp" android:background="@drawable/bg_panel" android:orientation="vertical" android:padding="20dp">
+                        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
+                            <TextView android:id="@+id/nav_tbt_icon" android:layout_width="56dp" android:layout_height="56dp" android:gravity="center" android:text="↑" android:textColor="@color/accent_primary" android:textSize="36sp" />
+                            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginLeft="16dp" android:layout_weight="1" android:orientation="vertical">
+                                <TextView android:id="@+id/nav_tbt_main" android:layout_width="match_parent" android:layout_height="wrap_content" android:ellipsize="end" android:maxLines="2" android:text="@string/no_nav" android:textColor="@color/text_primary" android:textSize="36sp" />
+                                <TextView android:id="@+id/nav_tbt_sub" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:text="等待手机端导航数据" android:textColor="@color/text_secondary" android:textSize="28sp" />
+                            </LinearLayout>
+                        </LinearLayout>
+                        <ProgressBar android:id="@+id/nav_progress" style="?android:attr/progressBarStyleHorizontal" android:layout_width="match_parent" android:layout_height="6dp" android:layout_marginTop="16dp" android:max="1000" android:progress="0" />
+                    </LinearLayout>
+
+                    <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="right|center_vertical" android:layout_marginRight="24dp" android:orientation="vertical">
+                        <TextView android:id="@+id/nav_zoom_in" android:layout_width="76dp" android:layout_height="76dp" android:background="@drawable/bg_btn_focus" android:clickable="true" android:focusable="true" android:gravity="center" android:text="+" android:textColor="@color/text_primary" android:textSize="32sp" />
+                        <TextView android:id="@+id/nav_zoom_out" android:layout_width="76dp" android:layout_height="76dp" android:layout_marginTop="16dp" android:background="@drawable/bg_btn_focus" android:clickable="true" android:focusable="true" android:gravity="center" android:text="−" android:textColor="@color/text_primary" android:textSize="32sp" />
+                        <TextView android:id="@+id/nav_overview" android:layout_width="76dp" android:layout_height="76dp" android:layout_marginTop="16dp" android:background="@drawable/bg_btn_focus" android:clickable="true" android:focusable="true" android:gravity="center" android:text="全览" android:textColor="@color/text_primary" android:textSize="22sp" />
+                    </LinearLayout>
+
+                    <LinearLayout android:id="@+id/nav_capsule" android:layout_width="wrap_content" android:layout_height="76dp" android:layout_gravity="bottom|center_horizontal" android:layout_marginBottom="24dp" android:background="@drawable/bg_panel" android:clickable="true" android:focusable="true" android:gravity="center_vertical" android:minWidth="320dp" android:paddingLeft="24dp" android:paddingRight="24dp">
+                        <TextView android:id="@+id/nav_capsule_text" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="剩余 -- · ETA --" android:textColor="@color/text_primary" android:textSize="28sp" />
+                    </LinearLayout>
+                </FrameLayout>
+
+            </FrameLayout>
+        </LinearLayout>
     </LinearLayout>
 
-    <!-- Minimal overlay controls during mirroring -->
-    <LinearLayout
-        android:id="@+id/top_bar"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_gravity="top"
-        android:gravity="right|center_vertical"
-        android:orientation="horizontal"
-        android:padding="8dp">
-
-        <TextView
-            android:id="@+id/conn_badge"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginRight="8dp"
-            android:background="#661C2230"
-            android:padding="8dp"
-            android:text="● 待连接"
-            android:textColor="#9AA7B4"
-            android:textSize="13sp" />
-
-        <TextView
-            android:id="@+id/update_btn"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginRight="8dp"
-            android:background="#661C2230"
-            android:padding="8dp"
-            android:text="检查更新"
-            android:textColor="#FFFFFF"
-            android:textSize="13sp" />
-
-        <TextView
-            android:id="@+id/mode_btn"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:background="#661C2230"
-            android:padding="8dp"
-            android:text="适配:FIT"
-            android:textColor="#FFFFFF"
-            android:textSize="13sp" />
+    <!-- Reconnect overlay -->
+    <LinearLayout android:id="@+id/overlay_reconnect" android:layout_width="match_parent" android:layout_height="match_parent" android:background="#99000000" android:clickable="true" android:focusable="true" android:gravity="center" android:orientation="vertical" android:visibility="gone">
+        <LinearLayout android:layout_width="520dp" android:layout_height="wrap_content" android:background="@drawable/bg_panel" android:orientation="vertical" android:padding="24dp">
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/please_connect" android:textColor="@color/text_primary" android:textSize="32sp" />
+            <TextView android:id="@+id/overlay_reconnect_msg" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="请在手机端打开 CarPlayAndroid 并连接本机。" android:textColor="@color/text_secondary" android:textSize="24sp" />
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="24dp" android:gravity="right" android:orientation="horizontal">
+                <TextView android:id="@+id/overlay_reconnect_cancel" android:layout_width="wrap_content" android:layout_height="76dp" android:minWidth="120dp" android:background="@drawable/bg_btn_focus" android:clickable="true" android:focusable="true" android:gravity="center" android:paddingLeft="20dp" android:paddingRight="20dp" android:text="@string/cancel" android:textColor="@color/text_primary" android:textSize="24sp" />
+                <TextView android:id="@+id/overlay_reconnect_ok" android:layout_width="wrap_content" android:layout_height="76dp" android:layout_marginLeft="16dp" android:minWidth="120dp" android:background="@drawable/bg_btn_focus" android:clickable="true" android:focusable="true" android:gravity="center" android:paddingLeft="20dp" android:paddingRight="20dp" android:text="@string/retry" android:textColor="@color/accent_primary" android:textSize="24sp" />
+            </LinearLayout>
+        </LinearLayout>
     </LinearLayout>
+
+    <!-- Exit nav confirm overlay -->
+    <LinearLayout android:id="@+id/overlay_exit_nav" android:layout_width="match_parent" android:layout_height="match_parent" android:background="#99000000" android:clickable="true" android:focusable="true" android:gravity="center" android:orientation="vertical" android:visibility="gone">
+        <LinearLayout android:layout_width="520dp" android:layout_height="wrap_content" android:background="@drawable/bg_panel" android:orientation="vertical" android:padding="24dp">
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/exit_nav_title" android:textColor="@color/text_primary" android:textSize="32sp" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="@string/exit_nav_msg" android:textColor="@color/text_secondary" android:textSize="24sp" />
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="24dp" android:gravity="right" android:orientation="horizontal">
+                <TextView android:id="@+id/overlay_exit_cancel" android:layout_width="wrap_content" android:layout_height="76dp" android:minWidth="120dp" android:background="@drawable/bg_btn_focus" android:clickable="true" android:focusable="true" android:gravity="center" android:paddingLeft="20dp" android:paddingRight="20dp" android:text="@string/cancel" android:textColor="@color/text_primary" android:textSize="24sp" />
+                <TextView android:id="@+id/overlay_exit_ok" android:layout_width="wrap_content" android:layout_height="76dp" android:layout_marginLeft="16dp" android:minWidth="120dp" android:background="@drawable/bg_btn_focus" android:clickable="true" android:focusable="true" android:gravity="center" android:paddingLeft="20dp" android:paddingRight="20dp" android:text="@string/confirm" android:textColor="@color/accent_primary" android:textSize="24sp" />
+            </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+
 </FrameLayout>

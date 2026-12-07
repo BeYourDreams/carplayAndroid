@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="touch_min">76dp</dimen>
+    <dimen name="touch_gap">24dp</dimen>
+    <dimen name="status_bar_h">40dp</dimen>
+    <dimen name="dock_w">88dp</dimen>
+    <dimen name="page_pad">24dp</dimen>
+    <dimen name="card_gap">16dp</dimen>
+    <dimen name="card_radius">16dp</dimen>
+    <dimen name="card_pad">20dp</dimen>
+    <dimen name="text_title">36sp</dimen>
+    <dimen name="text_card">32sp</dimen>
+    <dimen name="text_body">28sp</dimen>
+    <dimen name="text_sub">24sp</dimen>
+    <dimen name="text_small">22sp</dimen>
+    <dimen name="focus_stroke">2dp</dimen>
+    <dimen name="dock_icon">40dp</dimen>
+    <dimen name="btn_main">96dp</dimen>
+</resources>

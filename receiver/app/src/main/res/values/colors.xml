@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dark tokens (default) -->
+    <color name="bg_canvas">#0E0F11</color>
+    <color name="bg_surface">#1A1B1E</color>
+    <color name="bg_surface_raised">#232529</color>
+    <color name="bg_surface_glass">#CC1A1B1E</color>
+    <color name="text_primary">#F5F5F7</color>
+    <color name="text_secondary">#A0A4AB</color>
+    <color name="text_disabled">#5C6067</color>
+    <color name="accent_primary">#6B95FF</color>
+    <color name="accent_secondary">#1E2A4A</color>
+    <color name="border_subtle">#2E3035</color>
+    <color name="status_error">#FF6B5E</color>
+    <color name="status_success">#5CD67A</color>
+    <color name="scrim">#66000000</color>
+    <color name="focus_stroke">#6B95FF</color>
+</resources>
