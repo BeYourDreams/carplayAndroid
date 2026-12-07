@@ -246,6 +246,7 @@ public class DesktopService extends Service {
     }
 
     private void launchOnVirtualDisplay(AppEntry e) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) { showLauncher(); return; } // ponytail: VirtualDisplay+ActivityOptions launch needs API 26
         try {
             stopVirtualDisplay();
             DisplayMetrics dm = new DisplayMetrics();
