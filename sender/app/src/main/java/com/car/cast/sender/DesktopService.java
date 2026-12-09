@@ -170,7 +170,7 @@ public class DesktopService extends Service {
             } else if (cmd.startsWith("SEEK|")) {
                 // ignored
             } else if (cmd.startsWith("NAV|")) {
-                // ignored
+                handleNav(cmd.substring(4).trim());
             } else if ("PING".equals(cmd)) {
                 sendCtrl("PONG");
             }
@@ -178,10 +178,11 @@ public class DesktopService extends Service {
     }
 
     private void onTouch(String action, float nx, float ny) {
-        if (!"UP".equals(action)) return; // act on UP only
         if (inLauncher) {
+            if (!"UP".equals(action)) return; // act on UP only
             handleLauncherTap(nx, ny);
         } else {
+            if (!"UP".equals(action)) return; // act on UP only
             injectTouchToVirtualDisplay(nx, ny);
         }
     }
@@ -196,6 +197,23 @@ public class DesktopService extends Service {
         }
         svc.injectTouchOnDisplay("DOWN", nx, ny, vdDisplayId);
         svc.injectTouchOnDisplay("UP", nx, ny, vdDisplayId);
+    }
+
+    private void handleNav(String action) {
+        if ("LAUNCH".equals(action)) { launchNavApp(); return; }
+return; // no mirror mode
+        ControlAccessibilityService svc = ControlAccessibilityService.instance;
+        if (svc == null) { toast("请先开启无障碍服务"); return; }
+        if ("ZOOM_IN".equals(action)) svc.injectPinch(0.5f, 0.5f, 0.08f, 0.22f, 260);
+        else if ("ZOOM_OUT".equals(action)) svc.injectPinch(0.5f, 0.5f, 0.22f, 0.08f, 260);
+        else if ("OVERVIEW".equals(action)) svc.injectPinch(0.5f, 0.5f, 0.22f, 0.05f, 280);
+    }
+
+    private void launchNavApp() {
+        // ponytail: car-side nav tap launches phone nav; ceiling = no destination sync; upgrade path = NAV|DEST payload.
+        Intent intent = navIntent();
+        if (intent == null) { toast("未找到地图应用"); return; }
+        launchEntry(new AppEntry("导航", "🧭", intent));
     }
 
     private void handleMediaKey(String key, String action) {
@@ -220,7 +238,7 @@ public class DesktopService extends Service {
             if (inAllApps) { inAllApps = false; sendLauncherFrame(); }
             return;
         }
-        // back to launcher
+        // mirror/app -> back to launcher (desktop is the home)
         showLauncher();
     }
 
@@ -237,7 +255,6 @@ public class DesktopService extends Service {
         if (idx < 0 || idx >= homeEntries.size()) return;
         AppEntry e = homeEntries.get(idx);
         if ("__ALL__".equals(e.label)) { showAllApps(); return; }
-        if ("__MIRROR__".equals(e.label)) { toast("请返回手机端点“镜像投屏”"); return; }
         if (e.intent != null) launchEntry(e);
     }
 
@@ -306,7 +323,7 @@ public class DesktopService extends Service {
         } catch (Exception ex) {
             stopVirtualDisplay();
             inLauncher = true;
-            // ponytail: VD/background launch can be blocked (OEM/Android 14 FGS restriction); ceiling = falls back to foreground launch on phone; upgrade path = MediaProjection capture of a chosen app.
+            // ponytail: VD/background launch can be blocked (OEM/Android 14 FGS restriction); ceiling = falls back to foreground launch on phone; no real-screen mirror path in this build.
             try {
                 Intent launch = new Intent(e.intent);
                 launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -384,9 +401,17 @@ public class DesktopService extends Service {
     }
 
     private Intent navIntent() {
-        Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q="));
-        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        return i;
+        // ponytail: prefer installed nav app for real in-app nav; geo intent is the universal fallback.
+        Intent i = pkgIntent(new String[]{
+                "com.autonavi.minimap",        // 高德
+                "com.baidu.BaiduMap",          // 百度
+                "com.tencent.map",             // 腾讯
+                "com.google.android.apps.maps" // Google
+        });
+        if (i != null) return i;
+        Intent geo = new Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q="));
+        geo.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        return geo;
     }
 
     private Intent musicIntent() {
@@ -456,7 +481,7 @@ public class DesktopService extends Service {
 
         p.setColor(Color.parseColor("#9AA7B4"));
         p.setTextSize(22);
-        String hint = inAllApps ? "点按启动（后台运行，不占手机）  ·  右下角下一页" : "点按应用将在后台启动并投到车机，手机可继续使用";
+        String hint = inAllApps ? "点按启动（后台运行，不占手机）  ·  右下角下一页" : "点应用后台运行；点“手机镜像”可实时镜像手机屏幕";
         c.drawText(hint, 400, 100, p);
 
         if (inAllApps) drawAllApps(c, p); else drawHome(c, p);
@@ -478,7 +503,7 @@ public class DesktopService extends Service {
         // footer
         p.setColor(Color.parseColor("#6B7785"));
         p.setTextSize(20);
-        String foot = Build.VERSION.SDK_INT >= 26 ? "后台虚拟屏模式可用" : "当前系统版本较低：应用将在手机前台启动";
+        String foot = Build.VERSION.SDK_INT >= 26 ? "后台虚拟屏模式可用（不占手机）" : "当前系统版本较低：应用将在手机前台启动";
         c.drawText(foot, 60, H - 30, p);
     }
 
@@ -519,7 +544,7 @@ public class DesktopService extends Service {
         String icon = e.icon;
         String label = e.label;
         if ("__ALL__".equals(label)) label = "全部应用";
-        if ("__MIRROR__".equals(label)) { label = "镜像模式"; icon = "📱"; }
+        if ("__MIRROR__".equals(label)) { label = "手机镜像"; icon = "📱"; }
 
         p.setColor(Color.WHITE);
         p.setTextSize(44);

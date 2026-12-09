@@ -110,18 +110,12 @@
                     android:textColor="#FFFFFF"
                     android:textSize="15sp"
                     android:textStyle="bold" />
-
                 <Button
                     android:id="@+id/desktop_btn"
                     android:layout_width="0dp"
-                    android:layout_height="48dp"
-                    android:layout_marginLeft="8dp"
-                    android:layout_weight="1"
-                    android:background="#2E7D5B"
-                    android:text="镜像投屏"
-                    android:textColor="#FFFFFF"
-                    android:textSize="15sp"
-                    android:textStyle="bold" />
+                    android:layout_height="0dp"
+                    android:visibility="gone"
+                    android:text="" />
 
                 <Button
                     android:id="@+id/stop_btn"
@@ -380,7 +374,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            android:text="提示：镜像投屏=实时镜像手机屏幕；桌面投屏=车机显示自绘桌面，点应用在后台虚拟屏运行（不占手机，需 Android 8+，触控需 Android 11+）。USB 有线请开启手机“USB 网络共享”。"
+            android:text="提示：桌面投屏=车机显示自绘桌面，点应用在后台虚拟屏运行（不占手机，需 Android 8+）。USB 有线请开启手机“USB 网络共享”。"
             android:textColor="#6B7785"
             android:textSize="12sp" />
     </LinearLayout>

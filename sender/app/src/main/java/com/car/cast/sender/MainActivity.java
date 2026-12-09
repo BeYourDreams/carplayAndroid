@@ -8,7 +8,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ResolveInfo;
-import android.media.projection.MediaProjectionManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -32,7 +31,6 @@ import java.util.List;
 import java.util.Map;
 
 public class MainActivity extends Activity {
-    private static final int REQ_CAPTURE = 1001;
     private static final int DISCOVERY_PORT = 5001;
     private static final String BEACON_PREFIX = "CARCAST|";
     private static final String PREFS = "carcast_sender";
@@ -52,10 +50,6 @@ public class MainActivity extends Activity {
 
     private int selectedQuality = 55;
     private int selectedMaxSize = 720;
-    private int pendingQuality = 55;
-    private int pendingMaxSize = 720;
-    private String pendingHost = "";
-    private int pendingPort = 5000;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -91,11 +85,10 @@ public class MainActivity extends Activity {
             }
         });
 
-        // ponytail: default to desktop casting (no MediaProjection permission dialog); mirror remains available.
+        // ponytail: MediaProjection mirror removed (unreliable); desktop casting is the only mode.
         startBtn.setOnClickListener(v -> startDesktop());
-        if (desktopBtn != null) desktopBtn.setOnClickListener(v -> { stopService(new Intent(this, DesktopService.class)); requestCapture(); });
+        if (desktopBtn != null) desktopBtn.setVisibility(android.view.View.GONE);
         stopBtn.setOnClickListener(v -> {
-            stopService(new Intent(this, CaptureService.class));
             stopService(new Intent(this, DesktopService.class));
             setMirroring(false, "已断开");
         });
@@ -150,10 +143,15 @@ public class MainActivity extends Activity {
     }
 
     private Intent navIntent() {
-        // ponytail: implicit geo intent lets user pick installed map; ceiling = no specific map forced; upgrade path = remember last choice.
-        Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q="));
-        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        return i;
+        // ponytail: prefer installed nav app for real in-app nav; geo intent is the universal fallback.
+        String[] pkgs = new String[]{"com.autonavi.minimap", "com.baidu.BaiduMap", "com.tencent.map", "com.google.android.apps.maps"};
+        for (String pkg : pkgs) {
+            Intent i = getPackageManager().getLaunchIntentForPackage(pkg);
+            if (i != null) { i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); return i; }
+        }
+        Intent geo = new Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q="));
+        geo.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        return geo;
     }
 
     private Intent musicIntent() {
@@ -306,27 +304,7 @@ public class MainActivity extends Activity {
         if (s != null) s.close();
     }
 
-    private void requestCapture() {
-        String addr = ipInput.getText().toString().trim();
-        String host = addr;
-        int port = 5000;
-        int colon = addr.lastIndexOf(':');
-        if (colon > 0) {
-            host = addr.substring(0, colon);
-            try { port = Integer.parseInt(addr.substring(colon + 1).trim()); } catch (NumberFormatException ignored) { }
-        }
-        if (host.isEmpty()) { status.setText("请先选择或输入车机地址"); return; }
 
-        pendingHost = host;
-        pendingPort = port;
-        pendingQuality = clampQuality(selectedQuality);
-        pendingMaxSize = clampMaxSize(selectedMaxSize);
-        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(KEY_LAST_ADDR, addr).apply();
-
-        MediaProjectionManager mpm = (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
-        startActivityForResult(mpm.createScreenCaptureIntent(), REQ_CAPTURE);
-        status.setText("请求录屏权限…");
-    }
 
     private void startDesktop() {
         String addr = ipInput.getText().toString().trim();
@@ -342,8 +320,6 @@ public class MainActivity extends Activity {
         int maxSize = clampMaxSize(selectedMaxSize);
 
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(KEY_LAST_ADDR, addr).apply();
-        stopService(new Intent(this, CaptureService.class));
-
         Intent svc = new Intent(this, DesktopService.class);
         svc.setAction(DesktopService.ACTION_START);
         svc.putExtra(DesktopService.EXTRA_HOST, host);
@@ -449,24 +425,5 @@ public class MainActivity extends Activity {
         catch (Exception e) { Toast.makeText(this, "无法打开无障碍设置", Toast.LENGTH_SHORT).show(); }
     }
 
-    @Override
-    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
-        super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode != REQ_CAPTURE) return;
-        if (resultCode != RESULT_OK || data == null) {
-            status.setText("未授权录屏");
-            return;
-        }
-        Intent svc = new Intent(this, CaptureService.class);
-        svc.setAction(CaptureService.ACTION_START);
-        svc.putExtra(CaptureService.EXTRA_RESULT_CODE, resultCode);
-        svc.putExtra(CaptureService.EXTRA_RESULT_DATA, data);
-        svc.putExtra(CaptureService.EXTRA_HOST, pendingHost);
-        svc.putExtra(CaptureService.EXTRA_PORT, pendingPort);
-        svc.putExtra(CaptureService.EXTRA_QUALITY, pendingQuality);
-        svc.putExtra(CaptureService.EXTRA_MAX_SIZE, pendingMaxSize);
-        startService(svc);
-        setMirroring(true, "投屏中 -> " + pendingHost + ":" + pendingPort + " (q=" + pendingQuality + ", max=" + pendingMaxSize + ")");
-        Toast.makeText(this, "投屏已启动，可点上方应用图标打开其他应用", Toast.LENGTH_LONG).show();
-    }
+
 }
