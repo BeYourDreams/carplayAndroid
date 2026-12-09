@@ -89,17 +89,54 @@ public class MetaNotificationListener extends NotificationListenerService {
             String title = ex == null ? "" : safe(ex.getCharSequence(Notification.EXTRA_TITLE));
             String text = ex == null ? "" : safe(ex.getCharSequence(Notification.EXTRA_TEXT));
             String sub = ex == null ? "" : safe(ex.getCharSequence(Notification.EXTRA_SUB_TEXT));
-            if (title.isEmpty() && text.isEmpty()) return;
+            String big = ex == null ? "" : safe(ex.getCharSequence(Notification.EXTRA_BIG_TEXT));
+            if (title.isEmpty() && text.isEmpty() && big.isEmpty()) return;
+
+            String main = !title.isEmpty() ? title : (!text.isEmpty() ? text : big);
+            String subLine = !text.isEmpty() && !text.equals(main) ? text : (!sub.isEmpty() ? sub : big);
+            if (subLine.equals(main)) subLine = !sub.isEmpty() && !sub.equals(main) ? sub : "";
+            String all = (title + " " + text + " " + sub + " " + big).trim();
+
+            String dist = extractFirst(all, "\\d+(?:\\.\\d+)?\\s*(?:公里|km|KM|米|m|M)(?![a-zA-Z])");
+            String eta = extractFirst(all, "(?:预计|ETA|eta)?\\s*\\d{1,2}:\\d{2}(?::\\d{2})?|\\d+\\s*分钟|\\d+\\s*min");
+            if (dist == null) dist = !sub.isEmpty() && !sub.equals(main) ? sub : "";
+            if (eta == null) eta = "";
+
             JSONObject o = new JSONObject();
             o.put("type", "nav");
-            o.put("main", title.isEmpty() ? text : title);
-            o.put("sub", title.isEmpty() ? sub : text);
-            o.put("icon", "↑");
-            o.put("dist", sub);
-            o.put("eta", "");
+            o.put("main", main);
+            o.put("sub", subLine);
+            o.put("icon", guessTurnIcon(all));
+            o.put("dist", dist);
+            o.put("eta", eta);
             o.put("progress", 0);
             MetaSender.send(o.toString());
         } catch (Exception ignored) { }
+    }
+
+    // ponytail: keyword heuristic; ceiling = Chinese/English common nav terms only; upgrade path = app-specific notification parsing.
+    private static String guessTurnIcon(String s) {
+        if (s == null) return "↑";
+        String t = s.toLowerCase();
+        if (t.contains("掉头") || t.contains("u-turn") || t.contains("uturn")) return "↶";
+        if (t.contains("左后") || t.contains("keep left")) return "↰";
+        if (t.contains("右后") || t.contains("keep right")) return "↱";
+        if (t.contains("左转") || t.contains("turn left")) return "←";
+        if (t.contains("右转") || t.contains("turn right")) return "→";
+        if (t.contains("环岛") || t.contains("roundabout")) return "⟳";
+        if (t.contains("出口") || t.contains("exit")) return "↗";
+        if (t.contains("到达") || t.contains("目的地") || t.contains("arrive")) return "⚑";
+        if (t.contains("直行") || t.contains("straight")) return "↑";
+        return "↑";
+    }
+
+    private static String extractFirst(String s, String pattern) {
+        if (s == null) return null;
+        try {
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile(pattern).matcher(s);
+            if (m.find()) return m.group().trim();
+        } catch (Exception ignored) { }
+        return null;
     }
 
     private static String safe(CharSequence cs) { return cs == null ? "" : String.valueOf(cs); }
