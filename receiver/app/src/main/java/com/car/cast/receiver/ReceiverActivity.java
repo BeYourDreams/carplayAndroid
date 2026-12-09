@@ -99,6 +99,7 @@ public class ReceiverActivity extends Activity {
     private ServerSocket serverSocket;
     private DatagramSocket beaconSocket;
     private volatile DataOutputStream ctrlOut;
+    private volatile long lastMoveSentMs;
     private volatile boolean connected;
     private int displayMode = 0; // 0=FIT 1=FILL 2=STRETCH
     private Page currentPage = Page.HOME;
