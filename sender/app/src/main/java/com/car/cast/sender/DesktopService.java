@@ -45,6 +45,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * Apps can be launched on a VirtualDisplay (API 26+) so the phone screen stays free.
  */
 public class DesktopService extends Service {
+    public static volatile DesktopService instance; // 供前台代理 Activity 拿到服务引用
     public static final String ACTION_START = "com.car.cast.sender.DESKTOP_START";
     public static final String ACTION_STOP = "com.car.cast.sender.DESKTOP_STOP";
     public static final String EXTRA_HOST = "host";
@@ -88,6 +89,7 @@ public class DesktopService extends Service {
     private final List<AppEntry> homeEntries = new ArrayList<AppEntry>();
     private List<AppEntry> installedApps = new ArrayList<AppEntry>();
     private int vdDisplayId = -1;
+    private volatile AppEntry pendingLaunch; // 待前台代理执行的启动请求
 
     static class DirectByteArrayOutputStream extends ByteArrayOutputStream {
         DirectByteArrayOutputStream(int size) { super(size); }
@@ -100,6 +102,12 @@ public class DesktopService extends Service {
         String icon; // emoji
         Intent intent;
         AppEntry(String label, String icon, Intent intent) { this.label = label; this.icon = icon; this.intent = intent; }
+    }
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        instance = this;
     }
 
     @Override public IBinder onBind(Intent intent) { return null; }
@@ -287,7 +295,30 @@ public class DesktopService extends Service {
     }
 
     private void launchOnVirtualDisplay(AppEntry e) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) { showLauncher(); return; } // ponytail: VirtualDisplay+ActivityOptions launch needs API 26
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) { showLauncher(); return; }
+        // 必做项：不在后台直接 createVirtualDisplay + startActivity。
+        // HyperOS 2 / Android 14+ 会拦截后台进程创建虚拟屏，提示"后台虚拟屏不可用"。
+        // 先拉起透明的前台代理 Activity，由它在前台上下文中完成虚拟屏创建与目标 App 启动。
+        pendingLaunch = e;
+        Intent proxy = new Intent(this, VirtualDisplayLauncherActivity.class);
+        proxy.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        try {
+            startActivity(proxy);
+        } catch (Exception ex) {
+            pendingLaunch = null;
+            fallbackForeground(e, "后台虚拟屏不可用");
+        }
+    }
+
+    /** 由前台代理 Activity 在 onResume 中调用。 */
+    void consumePendingLaunchOnVirtualDisplay() {
+        AppEntry e = pendingLaunch;
+        pendingLaunch = null;
+        if (e != null) doLaunchOnVirtualDisplay(e);
+    }
+
+    /** 真正执行：在有前台 Activity 的进程上下文中创建虚拟屏并把目标 App 启动上去。 */
+    private void doLaunchOnVirtualDisplay(AppEntry e) {
         try {
             VdGeometry g = new VdGeometry(maxSize);
             ensureVirtualDisplay(g);
@@ -305,16 +336,19 @@ public class DesktopService extends Service {
         } catch (Exception ex) {
             stopVirtualDisplay();
             inLauncher = true;
-            // ponytail: VD/background launch can be blocked (OEM/Android 14 FGS restriction); ceiling = falls back to foreground launch on phone; no real-screen mirror path in this build.
-            try {
-                Intent launch = new Intent(e.intent);
-                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                startActivity(launch);
-                toast("后台虚拟屏不可用，已在手机前台启动: " + e.label + "（请在发送端“权限检查”中允许后台弹出界面）");
-            } catch (Exception ex2) {
-                toast("启动失败: " + e.label);
-            }
+            fallbackForeground(e, "后台虚拟屏不可用");
             sendLauncherFrame();
+        }
+    }
+
+    private void fallbackForeground(AppEntry e, String reason) {
+        try {
+            Intent launch = new Intent(e.intent);
+            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(launch);
+            toast(reason + "，已在手机前台启动: " + e.label + "（请在发送端“权限检查”中允许后台弹出界面 / 关闭电池优化）");
+        } catch (Exception ex2) {
+            toast("启动失败: " + e.label);
         }
     }
 
@@ -676,6 +710,7 @@ public class DesktopService extends Service {
     @Override
     public void onDestroy() {
         stopDesktop();
+        if (instance == this) instance = null;
         super.onDestroy();
     }
 }

@@ -56,6 +56,14 @@
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
+        <!-- 前台透明代理：Android 14+/HyperOS 下由前台 Activity 创建虚拟屏并启动目标 App，规避"后台虚拟屏不可用" -->
+        <activity
+            android:name=".VirtualDisplayLauncherActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:taskAffinity=""
+            android:excludeFromRecents="true" />
+
 
         <receiver
             android:name=".BootReceiver"

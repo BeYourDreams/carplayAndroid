@@ -1,6 +1,7 @@
 package com.car.cast.sender;
 
 import android.app.Activity;
+import android.app.ActivityManager;
 import android.app.AlertDialog;
 import android.app.NotificationManager;
 import android.content.ComponentName;
@@ -381,15 +382,17 @@ public class MainActivity extends Activity {
         }
         boolean accOk = isAccessibilityEnabled();
         boolean battOk = isIgnoringBattery();
+        boolean bgRestricted = isBackgroundRestricted();
 
         // ponytail: auto-check skips notification (runtime request already fired) and only nags on actionable gaps.
-        boolean needPrompt = manual || !accOk || !battOk;
+        boolean needPrompt = manual || !accOk || !battOk || bgRestricted;
         if (!needPrompt) return;
 
         StringBuilder sb = new StringBuilder();
         sb.append(notifOk ? "✅ " : "❌ ").append("通知权限").append(notifOk ? "：已开启" : "：未开启（前台服务通知可能被隐藏）").append("\n");
         sb.append(accOk ? "✅ " : "❌ ").append("无障碍控制").append(accOk ? "：已开启" : "：未开启（车机触控回传不可用）").append("\n");
         sb.append(battOk ? "✅ " : "⚠️ ").append("电池优化白名单").append(battOk ? "：已忽略" : "：未忽略（后台可能被杀）").append("\n");
+        sb.append(bgRestricted ? "❌ " : "✅ ").append("后台运行限制").append(bgRestricted ? "：已开启（会拦截后台虚拟屏，请到应用设置关闭）" : "：未限制").append("\n");
         sb.append("⚠️ 后台弹出界面：需在应用权限中手动允许（桌面投屏后台启动应用需要，MIUI/ColorOS/vivo 等机型）");
         if (!manual) sb.append("\n\n检测到权限未授权，建议先处理，否则桌面投屏可能回退到手机前台。");
 
@@ -423,6 +426,14 @@ public class MainActivity extends Activity {
             PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
             return pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
         } catch (Exception e) { return true; }
+    }
+
+    private boolean isBackgroundRestricted() {
+        if (Build.VERSION.SDK_INT < 26) return false;
+        try {
+            ActivityManager am = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
+            return am != null && am.isBackgroundRestricted();
+        } catch (Exception e) { return false; }
     }
 
     private void openAppSettings() {
