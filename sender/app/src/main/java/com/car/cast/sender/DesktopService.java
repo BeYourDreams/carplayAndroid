@@ -201,12 +201,7 @@ public class DesktopService extends Service {
 
     private void handleNav(String action) {
         if ("LAUNCH".equals(action)) { launchNavApp(); return; }
-return; // no mirror mode
-        ControlAccessibilityService svc = ControlAccessibilityService.instance;
-        if (svc == null) { toast("请先开启无障碍服务"); return; }
-        if ("ZOOM_IN".equals(action)) svc.injectPinch(0.5f, 0.5f, 0.08f, 0.22f, 260);
-        else if ("ZOOM_OUT".equals(action)) svc.injectPinch(0.5f, 0.5f, 0.22f, 0.08f, 260);
-        else if ("OVERVIEW".equals(action)) svc.injectPinch(0.5f, 0.5f, 0.22f, 0.05f, 280);
+        // no mirror mode: zoom/overview gestures have no real-screen target
     }
 
     private void launchNavApp() {
