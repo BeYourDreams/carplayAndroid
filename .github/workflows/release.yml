@@ -38,7 +38,9 @@ jobs:
 
       - name: Build release APK
         working-directory: ${{ matrix.app }}
-        run: gradle assembleRelease --no-daemon
+        # ponytail: retry once with a fresh dependency fetch; ceiling = still fails on a true outage; upgrade path = dependabot/mirror pinning.
+        run: |
+          gradle assembleRelease --no-daemon || gradle assembleRelease --no-daemon --refresh-dependencies
 
       - name: Resolve version
         id: ver
