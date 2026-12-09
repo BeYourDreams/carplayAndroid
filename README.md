@@ -2,7 +2,7 @@
 
 两端独立 APK：
 - `receiver/`：车机接收端，**Android 4.0 (API 14)** 可装。监听 TCP `:5000`，解码 MJPEG 显示；UDP `:5001` 广播发现信标。
-- `sender/`：手机投屏端（Android 5.0+）。自动发现车机并一键连接，通过 MediaProjection 截屏，JPEG over TCP 推流。
+- `sender/`：手机投屏端（Android 5.0+）。自动发现车机并一键连接，自绘桌面/虚拟屏画面 JPEG over TCP 推流。
 
 ## 连接方式
 - **WiFi**：手机与车机同一 WiFi/热点。
@@ -22,7 +22,7 @@ TCP，默认端口 `5000`。每帧：`4 字节大端长度 + JPEG 字节`。
 
 ## 使用
 1. 车机安装并打开 `receiver`，显示本机 `IP:5000`。
-2. 手机安装并打开 `sender`，等待自动发现后默认启动“桌面投屏”（车机显示自绘桌面，点应用后台运行）；也可手动点“镜像投屏”实时镜像手机屏幕（需授予录屏权限）。
+2. 手机安装并打开 `sender`，等待自动发现后自动连接并启动“桌面投屏”（车机显示自绘桌面，点应用在后台虚拟屏运行，不占手机）。
 3. 停止点“断开”。
 
 ## 构建
@@ -37,10 +37,13 @@ TCP，默认端口 `5000`。每帧：`4 字节大端长度 + JPEG 字节`。
 `[1 byte type][4 bytes big-endian length][payload]`
 - `0x01` VIDEO（手机→车机）：payload = JPEG
 - `0x02` CTRL（车机→手机）：payload = UTF-8 命令
+- `0x03` META（手机→车机）：payload = UTF-8 JSON（音乐/导航状态）
 
 CTRL 命令：
 - `TOUCH|DOWN|x|y` / `TOUCH|MOVE|x|y` / `TOUCH|UP|x|y`（x,y 归一化 0..10000，相对画面）
-- `KEY|BACK|DOWN` / `KEY|BACK|UP`（车机返回键转发）
+- `KEY|BACK|DOWN` / `KEY|BACK|UP`（车机返回键转发；应用内返回自绘桌面）
+- `KEY|MEDIA_*|DOWN/UP`（媒体控制）
+- `NAV|LAUNCH` / `NAV|ZOOM_IN` / `NAV|ZOOM_OUT` / `NAV|OVERVIEW`（导航启动/缩放，需无障碍服务）
 - `QUALITY|n`、`PAUSE` / `RESUME`、`PING` / `PONG`
 
 车机端：触摸投屏画面即发送 TOUCH；返回键发送 KEY|BACK。  
