@@ -339,6 +339,13 @@
                 <Button android:id="@+id/q_high" android:layout_width="0dp" android:layout_height="36dp" android:layout_weight="1" android:layout_marginLeft="6dp" android:background="#2A3342" android:text="高清" android:textColor="#9AA7B4" android:textSize="12sp" />
             </LinearLayout>
 
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginTop="8dp">
+                <TextView android:layout_width="72dp" android:layout_height="wrap_content" android:text="帧率上限" android:textColor="#9AA7B4" android:textSize="13sp" />
+                <Button android:id="@+id/fps_15" android:layout_width="0dp" android:layout_height="36dp" android:layout_weight="1" android:layout_marginLeft="6dp" android:background="#2A3342" android:text="15" android:textColor="#9AA7B4" android:textSize="12sp" />
+                <Button android:id="@+id/fps_30" android:layout_width="0dp" android:layout_height="36dp" android:layout_weight="1" android:layout_marginLeft="6dp" android:background="#1976D2" android:text="30" android:textColor="#FFFFFF" android:textSize="12sp" />
+                <Button android:id="@+id/fps_60" android:layout_width="0dp" android:layout_height="36dp" android:layout_weight="1" android:layout_marginLeft="6dp" android:background="#2A3342" android:text="60" android:textColor="#9AA7B4" android:textSize="12sp" />
+            </LinearLayout>
+
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"

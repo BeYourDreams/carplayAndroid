@@ -16,7 +16,9 @@
 TCP，默认端口 `5000`。每帧：`4 字节大端长度 + JPEG 字节`。
 
 ## 性能优化
-- 发送端：`acquireLatestImage()` 丢弃积压帧 + 忙则丢帧；复用 JPEG 输出缓冲（无 `toByteArray` 拷贝）；可调最大边/画质（默认 960px / JPEG 55）。
+- 虚拟屏尺寸：固定 16:9 横屏（车机比例），长边取“分辨率”预设（480–1280），宽度按 32 对齐 → RGBA 无行 padding，可直接拷进复用的 `Bitmap`；DPI 随分辨率缩放，布局恒约 720dp 宽，降分辨率不会让高德/导航 UI 变小。
+- 帧率：发送端“帧率上限”15/30/60 → `minInterval=1000/fps`；空闲 1s 无新画面自动退避到 ~2fps 省 CPU/带宽/发热；仍用 `acquireLatestImage()` 丢积压帧。
+- 发送端：复用抓取 `Bitmap` 与 JPEG 输出缓冲（无 per-frame 分配/GC）；分辨率/画质/帧率上限记忆在 SharedPreferences。
 - 接收端：复用解码缓冲；`RGB_565` 解码；TCP 收发缓冲 256KB；`TCP_NODELAY`。
 <!-- ponytail: MJPEG 一行解码(BitmapFactory)，天花板是带宽/帧率；升级路径 H.264 + MediaCodec(API 16+) 硬编硬解。 -->
 
@@ -40,7 +42,7 @@ TCP，默认端口 `5000`。每帧：`4 字节大端长度 + JPEG 字节`。
 - `0x03` META（手机→车机）：payload = UTF-8 JSON（音乐/导航状态）
 
 CTRL 命令：
-- `TOUCH|DOWN|x|y` / `TOUCH|MOVE|x|y` / `TOUCH|UP|x|y`（x,y 归一化 0..10000，相对画面）
+- `TOUCH|DOWN|x|y` / `TOUCH|MOVE|x|y` / `TOUCH|UP|x|y`（x,y 归一化 0..10000，相对画面）；MOVE 在车机侧 ~60Hz 合并，发送端合成 tap/swipe 手势（可拖动地图）
 - `KEY|BACK|DOWN` / `KEY|BACK|UP`（车机返回键转发；应用内返回自绘桌面）
 - `KEY|MEDIA_*|DOWN/UP`（媒体控制）
 - `NAV|LAUNCH` / `NAV|ZOOM_IN` / `NAV|ZOOM_OUT` / `NAV|OVERVIEW`（导航启动/缩放，需无障碍服务）

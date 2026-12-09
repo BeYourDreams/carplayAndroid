@@ -35,6 +35,9 @@ public class MainActivity extends Activity {
     private static final String BEACON_PREFIX = "CARCAST|";
     private static final String PREFS = "carcast_sender";
     private static final String KEY_LAST_ADDR = "last_addr";
+    private static final String KEY_QUALITY = "quality";
+    private static final String KEY_MAX_SIZE = "max_size";
+    private static final String KEY_MAX_FPS = "max_fps";
 
     private EditText ipInput;
     private TextView status;
@@ -50,6 +53,7 @@ public class MainActivity extends Activity {
 
     private int selectedQuality = 55;
     private int selectedMaxSize = 720;
+    private int selectedMaxFps = 30;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -65,8 +69,12 @@ public class MainActivity extends Activity {
         Button stopBtn = (Button) findViewById(R.id.stop_btn);
         Button desktopBtn = (Button) findViewById(R.id.desktop_btn);
 
-        String last = getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_LAST_ADDR, "");
+        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        String last = prefs.getString(KEY_LAST_ADDR, "");
         if (last != null && !last.isEmpty()) ipInput.setText(last);
+        selectedQuality = clampQuality(prefs.getInt(KEY_QUALITY, 55));
+        selectedMaxSize = clampMaxSize(prefs.getInt(KEY_MAX_SIZE, 720));
+        selectedMaxFps = clampFps(prefs.getInt(KEY_MAX_FPS, 30));
 
         adapter = new ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, deviceItems) {
             @Override public android.view.View getView(int position, android.view.View convertView, android.view.ViewGroup parent) {
@@ -326,6 +334,7 @@ public class MainActivity extends Activity {
         svc.putExtra(DesktopService.EXTRA_PORT, port);
         svc.putExtra(DesktopService.EXTRA_QUALITY, quality);
         svc.putExtra(DesktopService.EXTRA_MAX_SIZE, maxSize);
+        svc.putExtra(DesktopService.EXTRA_MAX_FPS, clampFps(selectedMaxFps));
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(svc);
         else startService(svc);
         setMirroring(true, "桌面投屏中 -> " + host + ":" + port + "（后台启动应用，不占手机）");
@@ -334,11 +343,15 @@ public class MainActivity extends Activity {
 
     private static int clampQuality(int q) { return Math.max(10, Math.min(100, q)); }
     private static int clampMaxSize(int s) { return Math.max(480, Math.min(1080, s)); }
+    private static int clampFps(int f) { return Math.max(5, Math.min(60, f)); }
 
     private void bindPresetButtons() {
-        bindChoice(new int[]{R.id.res_480, R.id.res_720, R.id.res_1080}, new int[]{480, 720, 1080}, selectedMaxSize, v -> selectedMaxSize = v);
-        bindChoice(new int[]{R.id.q_low, R.id.q_mid, R.id.q_high}, new int[]{40, 55, 75}, selectedQuality, v -> selectedQuality = v);
+        bindChoice(new int[]{R.id.res_480, R.id.res_720, R.id.res_1080}, new int[]{480, 720, 1080}, selectedMaxSize, v -> { selectedMaxSize = v; savePref(KEY_MAX_SIZE, v); });
+        bindChoice(new int[]{R.id.q_low, R.id.q_mid, R.id.q_high}, new int[]{40, 55, 75}, selectedQuality, v -> { selectedQuality = v; savePref(KEY_QUALITY, v); });
+        bindChoice(new int[]{R.id.fps_15, R.id.fps_30, R.id.fps_60}, new int[]{15, 30, 60}, selectedMaxFps, v -> { selectedMaxFps = v; savePref(KEY_MAX_FPS, v); });
     }
+
+    private void savePref(String k, int v) { getSharedPreferences(PREFS, MODE_PRIVATE).edit().putInt(k, v).apply(); }
 
     private interface IntConsumer { void accept(int v); }
     private void bindChoice(int[] ids, int[] values, int selected, IntConsumer onPick) {

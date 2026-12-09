@@ -26,8 +26,6 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.IBinder;
-import android.util.DisplayMetrics;
-import android.view.WindowManager;
 import android.widget.Toast;
 
 import java.io.ByteArrayOutputStream;
@@ -59,24 +57,31 @@ public class DesktopService extends Service {
     private static final byte TYPE_VIDEO = 0x01;
     private static final byte TYPE_CTRL = 0x02;
     private static final byte TYPE_META = 0x03;
+    public static final String EXTRA_MAX_FPS = "maxFps";
 
     private static final int W = 1280;
     private static final int H = 720;
+    private static final long IDLE_INTERVAL_MS = 500; // ponytail: idle cap saves CPU/bandwidth; ceiling = fixed threshold, not motion-detected; upgrade path = dirty-rect/motion score.
 
     private volatile boolean running;
     private volatile boolean inLauncher = true;
     private volatile boolean inAllApps = false;
     private volatile int allAppsPage = 0;
+    private volatile long lastFrameMs;
+    private volatile long lastSendMs;
     private Socket socket;
     private DataOutputStream out;
     private DataInputStream in;
     private int quality = 60;
     private int maxSize = 1280;
+    private int maxFps = 60; // upper bound from sender setting
+    private int vdW, vdH, vdDpi; // geometry of the live VirtualDisplay
 
     private HandlerThread capThread;
     private Handler capHandler;
     private VirtualDisplay virtualDisplay;
     private ImageReader imageReader;
+    private Bitmap captureBitmap; // reused across frames
     private final AtomicBoolean busy = new AtomicBoolean(false);
     private final DirectByteArrayOutputStream jpegBuf = new DirectByteArrayOutputStream(256 * 1024);
 
@@ -108,6 +113,7 @@ public class DesktopService extends Service {
         final int port = intent.getIntExtra(EXTRA_PORT, 5000);
         quality = Math.max(10, Math.min(100, intent.getIntExtra(EXTRA_QUALITY, 60)));
         maxSize = Math.max(480, Math.min(1920, intent.getIntExtra(EXTRA_MAX_SIZE, 1280)));
+        maxFps = Math.max(5, Math.min(60, intent.getIntExtra(EXTRA_MAX_FPS, 60)));
         stopDesktop();
         running = true;
         inLauncher = true;
@@ -179,24 +185,21 @@ public class DesktopService extends Service {
 
     private void onTouch(String action, float nx, float ny) {
         if (inLauncher) {
-            if (!"UP".equals(action)) return; // act on UP only
+            if (!"UP".equals(action)) return; // launcher acts on UP only
             handleLauncherTap(nx, ny);
         } else {
-            if (!"UP".equals(action)) return; // act on UP only
-            injectTouchToVirtualDisplay(nx, ny);
+            injectTouchToVirtualDisplay(action, nx, ny);
         }
     }
 
-    // ponytail: synthesize DOWN+UP; ceiling = no drag/scroll, fine for launcher-style taps; upgrade path = queue DOWN/MOVE/UP.
-    private void injectTouchToVirtualDisplay(float nx, float ny) {
+    private void injectTouchToVirtualDisplay(String action, float nx, float ny) {
         ControlAccessibilityService svc = ControlAccessibilityService.instance;
         if (svc == null) { toast("请先开启 CarPlayAndroid 无障碍服务"); return; }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || vdDisplayId < 0) {
             toast("当前系统不支持后台触控(需 Android 11+)");
             return;
         }
-        svc.injectTouchOnDisplay("DOWN", nx, ny, vdDisplayId);
-        svc.injectTouchOnDisplay("UP", nx, ny, vdDisplayId);
+        svc.injectTouchOnDisplay(action, nx, ny, vdDisplayId);
     }
 
     private void handleNav(String action) {
@@ -286,29 +289,13 @@ public class DesktopService extends Service {
     private void launchOnVirtualDisplay(AppEntry e) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) { showLauncher(); return; } // ponytail: VirtualDisplay+ActivityOptions launch needs API 26
         try {
-            stopVirtualDisplay();
-            DisplayMetrics dm = new DisplayMetrics();
-            ((WindowManager) getSystemService(Context.WINDOW_SERVICE)).getDefaultDisplay().getRealMetrics(dm);
-            int srcW = dm.widthPixels, srcH = dm.heightPixels;
-            float scale = Math.min(1f, (float) maxSize / (float) Math.max(srcW, srcH));
-            int outW = makeEven(Math.max(320, Math.round(srcW * scale)));
-            int outH = makeEven(Math.max(240, Math.round(srcH * scale)));
-
-            capThread = new HandlerThread("carcast-vd");
-            capThread.start();
-            capHandler = new Handler(capThread.getLooper());
-
-            imageReader = ImageReader.newInstance(outW, outH, PixelFormat.RGBA_8888, 2);
-            imageReader.setOnImageAvailableListener(reader -> onImage(reader), capHandler);
-            DisplayManager displayManager = (DisplayManager) getSystemService(Context.DISPLAY_SERVICE);
-            virtualDisplay = displayManager.createVirtualDisplay(
-                    "carcast-vd", outW, outH, dm.densityDpi,
-                    imageReader.getSurface(),
-                    DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC);
-            if (virtualDisplay == null || virtualDisplay.getDisplay() == null) throw new IOException("VirtualDisplay null");
+            VdGeometry g = new VdGeometry(maxSize);
+            ensureVirtualDisplay(g);
             vdDisplayId = virtualDisplay.getDisplay().getDisplayId();
             inLauncher = false;
             inAllApps = false;
+            lastFrameMs = 0; // first frame goes out immediately
+            lastSendMs = System.currentTimeMillis(); // start in active mode, not idle-backoff
 
             Intent launch = new Intent(e.intent);
             launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -331,19 +318,44 @@ public class DesktopService extends Service {
         }
     }
 
+    // ponytail: VD is fixed to a car-friendly 16:9 landscape at a preset long-side; ceiling = ignores phone orientation/DPI, fits nav UIs but not every portrait app; upgrade path = per-app geometry or letterbox to source aspect.
+    private void ensureVirtualDisplay(VdGeometry g) throws IOException {
+        if (virtualDisplay != null && vdW == g.w && vdH == g.h && vdDpi == g.dpi) return; // reuse: re-launching onto the same VD just raises the app there
+        stopVirtualDisplay();
+        if (capThread == null) {
+            capThread = new HandlerThread("carcast-vd");
+            capThread.start();
+            capHandler = new Handler(capThread.getLooper());
+        }
+        imageReader = ImageReader.newInstance(g.w, g.h, PixelFormat.RGBA_8888, 2);
+        imageReader.setOnImageAvailableListener(reader -> onImage(reader), capHandler);
+        DisplayManager dm = (DisplayManager) getSystemService(Context.DISPLAY_SERVICE);
+        virtualDisplay = dm.createVirtualDisplay("carcast-vd", g.w, g.h, g.dpi, imageReader.getSurface(), DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC);
+        if (virtualDisplay == null || virtualDisplay.getDisplay() == null) throw new IOException("VirtualDisplay null");
+        vdW = g.w; vdH = g.h; vdDpi = g.dpi;
+    }
+
     private void onImage(ImageReader reader) {
-        if (!running || inLauncher) return;
+        if (!running) return;
         Image image = null;
         try {
             image = reader.acquireLatestImage();
             if (image == null) return;
+            // Car is showing the launcher: still drain the queue (not draining stalls the app's producer).
+            if (inLauncher) return;
+            long now = System.currentTimeMillis();
+            long minInterval = 1000L / Math.max(1, maxFps); // upper limit from sender setting (max 60)
+            // Adaptive: when no frame was sent recently the screen is likely idle, back off to save CPU/bandwidth.
+            long interval = (now - lastSendMs > 1000) ? Math.max(minInterval, IDLE_INTERVAL_MS) : minInterval;
+            if (now - lastFrameMs < interval) return;
             if (!busy.compareAndSet(false, true)) return;
             try {
-                Bitmap bmp = toBitmap(image);
+                Bitmap bmp = toBitmap(image); // reuses captureBitmap when rowStride == width*4
+                lastFrameMs = now;
                 jpegBuf.reset();
                 bmp.compress(Bitmap.CompressFormat.JPEG, quality, jpegBuf);
-                bmp.recycle();
                 sendVideoFrame(jpegBuf.buf(), jpegBuf.len());
+                lastSendMs = System.currentTimeMillis();
             } finally {
                 busy.set(false);
             }
@@ -354,25 +366,38 @@ public class DesktopService extends Service {
         }
     }
 
-    private static Bitmap toBitmap(Image image) {
+    // ponytail: reuses one Bitmap to avoid a per-frame alloc+GC; ceiling = rowStride must equal width*4 (true for our 32-aligned VD width); upgrade path = Bitmap.copyPixelsFromBuffer into a pre-sized Bitmap after reconfigure.
+    private Bitmap toBitmap(Image image) {
         Image.Plane plane = image.getPlanes()[0];
         ByteBuffer buffer = plane.getBuffer();
         int rowStride = plane.getRowStride();
         int pixelStride = plane.getPixelStride();
-        int rowPadding = rowStride - pixelStride * image.getWidth();
-        int bmpWidth = image.getWidth() + rowPadding / pixelStride;
-        Bitmap bmp = Bitmap.createBitmap(bmpWidth, image.getHeight(), Bitmap.Config.ARGB_8888);
+        int width = image.getWidth();
+        int height = image.getHeight();
+        int rowPadding = rowStride - pixelStride * width;
+        if (rowPadding == 0) {
+            if (captureBitmap == null || captureBitmap.getWidth() != width || captureBitmap.getHeight() != height) {
+                if (captureBitmap != null) captureBitmap.recycle();
+                captureBitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+            }
+            buffer.rewind();
+            captureBitmap.copyPixelsFromBuffer(buffer);
+            return captureBitmap;
+        }
+        int bmpWidth = width + rowPadding / pixelStride;
+        Bitmap bmp = Bitmap.createBitmap(bmpWidth, height, Bitmap.Config.ARGB_8888);
         bmp.copyPixelsFromBuffer(buffer);
-        if (bmpWidth == image.getWidth()) return bmp;
-        Bitmap cropped = Bitmap.createBitmap(bmp, 0, 0, image.getWidth(), image.getHeight());
+        Bitmap cropped = Bitmap.createBitmap(bmp, 0, 0, width, height);
         bmp.recycle();
         return cropped;
     }
 
+    // Keep the virtual display (and the app on it) alive so nav/audio continue in the background
+    // instead of Android moving the activity back onto the phone screen.
+    // ponytail: ceiling = the background app keeps rendering, so it still costs CPU/battery; upgrade path = VirtualDisplay.setSurface(null) while idle (may pause the activity).
     private void showLauncher() {
         inLauncher = true;
         inAllApps = false;
-        stopVirtualDisplay();
         sendLauncherFrame();
     }
 
@@ -476,7 +501,7 @@ public class DesktopService extends Service {
 
         p.setColor(Color.parseColor("#9AA7B4"));
         p.setTextSize(22);
-        String hint = inAllApps ? "点按启动（后台运行，不占手机）  ·  右下角下一页" : "点应用后台运行；点“手机镜像”可实时镜像手机屏幕";
+        String hint = inAllApps ? "点按启动（后台运行，不占手机）  ·  右下角下一页" : "点应用在虚拟屏后台运行，不占手机";
         c.drawText(hint, 400, 100, p);
 
         if (inAllApps) drawAllApps(c, p); else drawHome(c, p);
@@ -539,7 +564,7 @@ public class DesktopService extends Service {
         String icon = e.icon;
         String label = e.label;
         if ("__ALL__".equals(label)) label = "全部应用";
-        if ("__MIRROR__".equals(label)) { label = "手机镜像"; icon = "📱"; }
+        if ("__MIRROR__".equals(label)) { label = "手机端"; icon = "📱"; }
 
         p.setColor(Color.WHITE);
         p.setTextSize(44);
@@ -605,8 +630,6 @@ public class DesktopService extends Service {
         h.post(() -> Toast.makeText(DesktopService.this, msg, Toast.LENGTH_LONG).show());
     }
 
-    private static int makeEven(int v) { return (v % 2 == 0) ? v : v + 1; }
-
     private void startForegroundNotif() {
         NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -632,7 +655,11 @@ public class DesktopService extends Service {
         if (virtualDisplay != null) { virtualDisplay.release(); virtualDisplay = null; }
         if (imageReader != null) { imageReader.close(); imageReader = null; }
         if (capThread != null) { capThread.quitSafely(); capThread = null; capHandler = null; }
+        if (captureBitmap != null) { captureBitmap.recycle(); captureBitmap = null; }
         vdDisplayId = -1;
+        vdW = vdH = vdDpi = 0;
+        lastFrameMs = 0;
+        lastSendMs = 0;
         busy.set(false);
     }
 

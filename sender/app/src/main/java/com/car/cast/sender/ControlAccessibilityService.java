@@ -97,20 +97,111 @@ public class ControlAccessibilityService extends AccessibilityService {
         dispatchGesture(gd, null, null);
     }
 
-    // ponytail: API 30+ can target a virtual display; ceiling = tap on UP only (caller sends DOWN+UP), no drag; upgrade path = per-display stroke state.
+    // ponytail: normalized coords 0..1; used for NAV zoom gestures; ceiling = single swipe, no pinch; upgrade path = two-finger GestureDescription.
+    void injectSwipe(float nx1, float ny1, float nx2, float ny2, long durationMs) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return;
+        DisplayMetrics dm = getResources().getDisplayMetrics();
+        Path path = new Path();
+        path.moveTo(nx1 * dm.widthPixels, ny1 * dm.heightPixels);
+        path.lineTo(nx2 * dm.widthPixels, ny2 * dm.heightPixels);
+        dispatch(path, Math.max(80, Math.min(800, durationMs)));
+    }
+
+    // ponytail: two-finger pinch for map zoom; ceiling = fixed center/radius, works on most map apps; upgrade path = app-specific nav SDK.
+    void injectPinch(float cx, float cy, float startDy, float endDy, long durationMs) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return;
+        DisplayMetrics dm = getResources().getDisplayMetrics();
+        float x = cx * dm.widthPixels;
+        float y = cy * dm.heightPixels;
+        float s = startDy * dm.heightPixels;
+        float e = endDy * dm.heightPixels;
+        Path p1 = new Path(); p1.moveTo(x, y - s); p1.lineTo(x, y - e);
+        Path p2 = new Path(); p2.moveTo(x, y + s); p2.lineTo(x, y + e);
+        long dur = Math.max(120, Math.min(800, durationMs));
+        GestureDescription.StrokeDescription s1 = new GestureDescription.StrokeDescription(p1, 0, dur);
+        GestureDescription.StrokeDescription s2 = new GestureDescription.StrokeDescription(p2, 0, dur);
+        GestureDescription gd = new GestureDescription.Builder().addStroke(s1).addStroke(s2).build();
+        dispatchGesture(gd, null, null);
+    }
+
+    // --- VirtualDisplay touch queue (API 30+) ---
+    // ponytail: DOWN/MOVE/UP coalesced into one gesture per interaction (tap or swipe); ceiling = no real-time finger tracking / no multi-touch, but supports map pan; upgrade path = StrokeDescription.willContinue segments with dispatch callback.
+    private static final class VdTouch {
+        int displayId = -1;
+        boolean down;
+        float sx, sy, px, py; // start point, latest pending move point
+        boolean hasPendingMove;
+    }
+    private final VdTouch vdTouch = new VdTouch();
+
     public void injectTouchOnDisplay(String action, float nx, float ny, int displayId) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || !"UP".equals(action)) return;
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return;
         android.view.Display display = getSystemService(android.hardware.display.DisplayManager.class).getDisplay(displayId);
         if (display == null) return;
         android.graphics.Point size = new android.graphics.Point();
         display.getRealSize(size);
-        float x = Math.max(0f, Math.min(1f, nx)) * Math.max(1, size.x - 1);
-        float y = Math.max(0f, Math.min(1f, ny)) * Math.max(1, size.y - 1);
+        float x = clamp01(nx) * Math.max(1, size.x - 1);
+        float y = clamp01(ny) * Math.max(1, size.y - 1);
+        synchronized (vdTouch) {
+            if ("DOWN".equals(action)) {
+                // Cancel stale gesture state (missed UP).
+                vdTouch.displayId = displayId;
+                vdTouch.down = true;
+                vdTouch.sx = vdTouch.px = x;
+                vdTouch.sy = vdTouch.py = y;
+                vdTouch.hasPendingMove = false;
+                return;
+            }
+            if ("MOVE".equals(action)) {
+                if (!vdTouch.down || vdTouch.displayId != displayId) return;
+                vdTouch.px = x; vdTouch.py = y;
+                vdTouch.hasPendingMove = true;
+                return;
+            }
+            if ("UP".equals(action)) {
+                if (!vdTouch.down || vdTouch.displayId != displayId) {
+                    // stray UP: tap at point
+                    dispatchVdTap(displayId, x, y);
+                    return;
+                }
+                float ex = vdTouch.hasPendingMove ? vdTouch.px : x;
+                float ey = vdTouch.hasPendingMove ? vdTouch.py : y;
+                float sx = vdTouch.sx, sy = vdTouch.sy;
+                vdTouch.down = false;
+                vdTouch.hasPendingMove = false;
+                dispatchVdTapOrSwipe(displayId, sx, sy, ex, ey);
+            }
+        }
+    }
+
+    private void dispatchVdTap(int displayId, float x, float y) {
         Path p = new Path();
         p.moveTo(x, y);
-        p.lineTo(x + 1, y + 1); // tap: gesture needs a non-empty path
-        GestureDescription.StrokeDescription stroke = new GestureDescription.StrokeDescription(p, 0, 50);
+        p.lineTo(x + 1, y + 1);
+        dispatchOnDisplay(p, 50, displayId);
+    }
+
+    private void dispatchVdTapOrSwipe(int displayId, float sx, float sy, float ex, float ey) {
+        float dx = ex - sx, dy = ey - sy;
+        float dist = (float) Math.sqrt(dx * dx + dy * dy);
+        Path p = new Path();
+        p.moveTo(sx, sy);
+        if (dist < 20f) {
+            p.lineTo(sx + 1, sy + 1);
+            dispatchOnDisplay(p, 50, displayId);
+        } else {
+            p.lineTo(ex, ey);
+            long dur = Math.max(80, Math.min(600, (long) (dist * 0.7f)));
+            dispatchOnDisplay(p, dur, displayId);
+        }
+    }
+
+    private void dispatchOnDisplay(Path path, long duration, int displayId) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return;
+        GestureDescription.StrokeDescription stroke = new GestureDescription.StrokeDescription(path, 0, duration);
         GestureDescription gd = new GestureDescription.Builder().addStroke(stroke).setDisplayId(displayId).build();
         dispatchGesture(gd, null, null);
     }
+
+    private static float clamp01(float v) { return v < 0f ? 0f : (v > 1f ? 1f : v); }
 }

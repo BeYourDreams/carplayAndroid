@@ -399,7 +399,7 @@ public class ReceiverActivity extends Activity {
         else if (p == Page.NAV) findViewById(R.id.nav_back).requestFocus();
     }
 
-    private void openNav() { showPage(Page.NAV); }
+    private void openNav() { sendCtrl("NAV|LAUNCH"); showPage(Page.NAV); }
     private void openNowPlaying() { showPage(Page.NOW_PLAYING); }
 
     private void showReconnectIfNeeded() { if (!connected) showReconnect(); }
@@ -587,8 +587,17 @@ public class ReceiverActivity extends Activity {
         int action = ev.getActionMasked();
         String name;
         if (action == MotionEvent.ACTION_DOWN) name = "DOWN";
+        else if (action == MotionEvent.ACTION_MOVE) name = "MOVE";
         else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) name = "UP";
         else return;
+        // ponytail: coalesce MOVE to ~60Hz to avoid flooding the control channel; DOWN/UP always sent.
+        long now = android.os.SystemClock.uptimeMillis();
+        if ("MOVE".equals(name)) {
+            if (now - lastMoveSentMs < 16) return;
+            lastMoveSentMs = now;
+        } else {
+            lastMoveSentMs = 0;
+        }
         int[] pt = mapToImage(ev.getX(), ev.getY(), view);
         if (pt == null) return;
         sendCtrl("TOUCH|" + name + "|" + pt[0] + "|" + pt[1]);
